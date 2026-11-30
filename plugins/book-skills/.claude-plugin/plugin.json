@@ -1,12 +1,12 @@
 {
   "name": "book-skills",
-  "version": "0.1.0",
-  "description": "Skills distilled from books: actionable procedures extracted from technical books, rewritten as review/decision checklists with attribution. First skill: good-code-review based on 'Good Code, Bad Code' by Tom Long.",
+  "version": "0.2.0",
+  "description": "Skills distilled from books: actionable procedures extracted from technical books, rewritten as review/decision checklists with attribution. good-code-review (based on 'Good Code, Bad Code' by Tom Long) and db-design-review (schema/migration/ORM review and DB performance, based on Mick's DB design guide 『達人に学ぶDB設計徹底指南書 第2版』).",
   "author": {
     "name": "sei-lit"
   },
   "homepage": "https://github.com/sei-lit/sei-plugin/tree/main/plugins/book-skills",
   "repository": "https://github.com/sei-lit/sei-plugin",
   "license": "MIT",
-  "keywords": ["books", "code-quality", "code-review", "good-code-bad-code"]
+  "keywords": ["books", "code-quality", "code-review", "good-code-bad-code", "database", "schema-design", "db-performance"]
 }
