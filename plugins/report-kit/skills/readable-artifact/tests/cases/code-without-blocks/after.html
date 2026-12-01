@@ -1,0 +1,197 @@
+<title>決済の処理を PaymentKit に切り出す</title>
+<style>
+:root {
+  --bg: #f5f6f8; --surface: #ffffff; --fg: #1d2430; --muted: #5d6878; --line: #d6dbe3;
+  --accent: #2459a6; --accent-soft: #e5edf9;
+  --chg: #b4521d; --chg-soft: #fbeadf;
+  --ok: #2b7a55; --ok-soft: #e2f2ea;
+  --code-bg: #f7f9fc; --code-kw: #8a3ea8; --code-type: #1f6f8b; --code-str: #2b7a55;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #14181f; --surface: #1b212b; --fg: #e5e9ef; --muted: #9ba6b5; --line: #303a47;
+    --accent: #84b1ef; --accent-soft: #1e2d44;
+    --chg: #f2a774; --chg-soft: #3b291c;
+    --ok: #75cfa5; --ok-soft: #183128;
+    --code-bg: #141a23; --code-kw: #d59cf0; --code-type: #7fc8e0; --code-str: #75cfa5;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #14181f; --surface: #1b212b; --fg: #e5e9ef; --muted: #9ba6b5; --line: #303a47;
+  --accent: #84b1ef; --accent-soft: #1e2d44;
+  --chg: #f2a774; --chg-soft: #3b291c;
+  --ok: #75cfa5; --ok-soft: #183128;
+  --code-bg: #141a23; --code-kw: #d59cf0; --code-type: #7fc8e0; --code-str: #75cfa5;
+  color-scheme: dark;
+}
+body { background: var(--bg); color: var(--fg); font-size: 15px; line-height: 1.75; margin: 0;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 24px 48px; }
+.page { max-width: 880px; margin-inline: auto; display: flex; flex-direction: column; gap: 16px; }
+h1, h2, p { margin: 0; }
+.meta { color: var(--muted); font-size: 13px; }
+.scroll { overflow-x: auto; }
+figure { margin: 0; display: flex; flex-direction: column; gap: 10px; min-width: 0;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+figcaption { font-size: 13px; color: var(--muted); }
+.dep { display: block; width: 100%; height: auto; min-width: 544px; }
+.d-node { fill: var(--surface); stroke: var(--muted); stroke-width: 1.5; }
+.d-node.is-chg { fill: var(--chg-soft); stroke: var(--chg); }
+.d-group { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 6 4; }
+.d-edge { stroke: var(--muted); stroke-width: 1.5; fill: none; }
+.d-edge.is-chg { stroke: var(--chg); stroke-width: 2.5; }
+.d-head { fill: var(--muted); }
+.d-head.is-chg { fill: var(--chg); }
+.d-label { fill: var(--fg); font-size: 13px; }
+.d-note { fill: var(--muted); font-size: 12px; }
+.d-num { fill: var(--accent); }
+.d-numtext { fill: var(--surface); font-size: 12px; font-weight: 600; }
+.code-card { padding: 0; gap: 0; overflow: hidden; }
+.code-head { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-bottom: 1px solid var(--line); font-size: 13px; font-weight: 600; }
+.code-head.is-chg { background: var(--chg-soft); }
+.code-head small { font-weight: 400; color: var(--muted); font-size: 12px; }
+.num { flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: var(--surface); font-size: 12.5px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; }
+.code-card .scroll { background: var(--code-bg); padding: 12px 14px; }
+pre { margin: 0; font-size: 12.5px; line-height: 1.55; }
+pre code { font-family: ui-monospace, "SF Mono", Menlo, monospace; white-space: pre; }
+.hljs-keyword, .hljs-literal, .hljs-built_in { color: var(--code-kw); }
+.hljs-type, .hljs-title, .hljs-title.class_, .hljs-title.function_ { color: var(--code-type); }
+.hljs-string, .hljs-number, .hljs-addition { color: var(--code-str); }
+.hljs-deletion { color: var(--chg); }
+.hljs-comment { color: var(--muted); }
+.ba { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px 10px; }
+.ba.has-name { grid-template-columns: minmax(64px, 0.5fr) minmax(0, 1fr) minmax(0, 1fr); }
+.ba-head { font-size: 12px; font-weight: 600; color: var(--muted); }
+.ba-name { font-size: 13px; color: var(--muted); align-self: center; }
+.ba-cell { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-size: 14px; min-width: 0; overflow-wrap: anywhere; }
+.ba-cell.is-chg { background: var(--chg-soft); border-color: var(--chg); }
+.lbl { font-size: 11.5px; font-weight: 600; padding: 1px 7px; border-radius: 4px; white-space: nowrap; }
+.lbl.is-run { background: var(--ok-soft); color: var(--ok); }
+.lbl.is-guess { background: var(--chg-soft); color: var(--chg); }
+details { border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; background: var(--surface); }
+summary { cursor: pointer; font-weight: 600; }
+</style>
+
+<div class="page">
+  <h1>決済の処理を PaymentKit に切り出す</h1>
+  <ul>
+    <li>決済の処理を、本体から PaymentKit パッケージに移す。</li>
+    <li>本体は、決済の SDK を持たない核にだけ依存する。</li>
+    <li>画面のコードは変えない。</li>
+  </ul>
+
+  <h2>依存の向き</h2>
+  <figure>
+    <div class="scroll">
+      <svg class="dep" viewBox="0 0 680 300" role="img" aria-label="PaymentKit の中に核と SDK の包みがあり、AppPackage の橋渡しは核にだけ依存し、App が SDK の包みと橋渡しに依存する">
+        <defs>
+          <marker id="a-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="d-head"/></marker>
+          <marker id="a-chg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="d-head is-chg"/></marker>
+        </defs>
+        <rect x="20" y="14" width="640" height="92" rx="10" class="d-group"/>
+        <text x="36" y="34" class="d-note">PaymentKit（本体に依存しない）</text>
+        <rect x="40" y="48" width="270" height="40" rx="8" class="d-node is-chg"/>
+        <text x="175" y="73" text-anchor="middle" class="d-label">PaymentCore（型と口。SDK なし）</text>
+        <rect x="370" y="48" width="270" height="40" rx="8" class="d-node is-chg"/>
+        <text x="505" y="73" text-anchor="middle" class="d-label">VendorPayment（SDK を呼ぶ）</text>
+        <rect x="20" y="136" width="310" height="92" rx="10" class="d-group"/>
+        <text x="36" y="156" class="d-note">AppPackage（決済の SDK を持たない）</text>
+        <rect x="40" y="170" width="270" height="40" rx="8" class="d-node is-chg"/>
+        <text x="175" y="195" text-anchor="middle" class="d-label">PaymentBridge（本体への橋渡し）</text>
+        <rect x="370" y="244" width="270" height="40" rx="8" class="d-node"/>
+        <text x="505" y="269" text-anchor="middle" class="d-label">App（組み立てだけ）</text>
+        <line x1="370" y1="68" x2="312" y2="68" class="d-edge is-chg" marker-end="url(#a-chg)"/>
+        <line x1="175" y1="170" x2="175" y2="90" class="d-edge is-chg" marker-end="url(#a-chg)"/>
+        <line x1="505" y1="244" x2="505" y2="90" class="d-edge" marker-end="url(#a-a)"/>
+        <line x1="370" y1="258" x2="250" y2="212" class="d-edge" marker-end="url(#a-a)"/>
+        <circle cx="40" cy="48" r="11" class="d-num"/><text x="40" y="52" text-anchor="middle" class="d-numtext">1</text>
+        <circle cx="370" cy="48" r="11" class="d-num"/><text x="370" y="52" text-anchor="middle" class="d-numtext">2</text>
+        <circle cx="40" cy="170" r="11" class="d-num"/><text x="40" y="174" text-anchor="middle" class="d-numtext">3</text>
+      </svg>
+    </div>
+    <figcaption>点線の枠がパッケージで、矢印は依存の向き。番号は下のコードと同じで、色の所が新しい。</figcaption>
+  </figure>
+
+  <h2>案のコード</h2>
+  <p class="meta">案で、コンパイルしていない。番号は上の図と同じ。</p>
+  <figure class="code-card">
+    <div class="code-head is-chg"><span class="num">1</span><span>PaymentCore <small>PaymentKit。SDK を知らない</small></span></div>
+    <div class="scroll"><pre><code class="language-typescript">export interface PaymentClient {
+  charge(amount: Money, method: MethodId): Promise&lt;Receipt&gt;;
+  refund(receiptId: string): Promise&lt;void&gt;;
+}
+export type Money = { value: number; currency: string };</code></pre></div>
+  </figure>
+  <figure class="code-card">
+    <div class="code-head is-chg"><span class="num">2</span><span>VendorPayment <small>PaymentKit。SDK を import するのはここだけ</small></span></div>
+    <div class="scroll"><pre><code class="language-typescript">import { PaymentClient } from "payment-core";
+import { VendorSdk } from "vendor-sdk";
+
+export class VendorPaymentClient implements PaymentClient {
+  static async start(key: string): Promise&lt;VendorPaymentClient&gt; {
+    return new VendorPaymentClient(await VendorSdk.init(key));
+  }
+}</code></pre></div>
+  </figure>
+  <figure class="code-card">
+    <div class="code-head is-chg"><span class="num">3</span><span>PaymentBridge <small>AppPackage。import するのは核だけ</small></span></div>
+    <div class="scroll"><pre><code class="language-typescript">import { PaymentClient } from "payment-core";
+
+export function makePaymentService(client: () =&gt; Promise&lt;PaymentClient&gt;) {
+  return { checkout: async (cart: Cart) =&gt; (await client()).charge(cart.total, cart.method) };
+}</code></pre></div>
+  </figure>
+
+  <h2>今の形から変える所</h2>
+  <figure>
+    <div class="ba has-name">
+      <span class="ba-head"></span><span class="ba-head">今</span><span class="ba-head">案</span>
+      <span class="ba-name">決済のコード</span><div class="ba-cell">本体の中</div><div class="ba-cell is-chg">PaymentKit の中</div>
+      <span class="ba-name">本体の依存</span><div class="ba-cell">SDK に直接</div><div class="ba-cell is-chg">核にだけ</div>
+      <span class="ba-name">画面のコード</span><div class="ba-cell">今の口</div><div class="ba-cell">同じ</div>
+    </div>
+    <figcaption>色の所が変わる。画面は今の口のまま使える <span class="lbl is-run">実行した</span></figcaption>
+  </figure>
+
+  <h2>切り替え方の 3 案</h2>
+  <figure>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>観点</th><th>A. 設定で切り替える</th><th>B. 段階的に配る</th><th>C. 一度に替える</th></tr></thead>
+        <tbody>
+          <tr><td>戻し方</td><td>設定を戻す</td><td>配る割合を 0 にする</td><td>もう一度リリースする</td></tr>
+          <tr><td>アプリに入るコード</td><td>旧と新の両方</td><td>旧と新の両方</td><td>新だけ</td></tr>
+          <tr><td>費用</td><td>設定の仕組みが要る</td><td>割合を見る人が要る</td><td>戻すのに日数がかかる</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <figcaption>A と B は、先に SDK だけを移す必要がある <span class="lbl is-guess">推定</span></figcaption>
+  </figure>
+  <figure>
+    <ol>
+      <li>SDK だけを移す</li>
+      <li>新しいコードを入れる（既定は旧）</li>
+      <li>外から新に切り替える</li>
+      <li>旧のコードを消す</li>
+    </ol>
+    <figcaption>A か B を選んだときの順番。</figcaption>
+  </figure>
+
+  <h2>細かい根拠</h2>
+  <details>
+    <summary>相手に確かめたいこと（2 点）</summary>
+    <ul>
+      <li>SDK の版を、本体と揃える必要があるか。</li>
+      <li>テストの CI に、パッケージを足せるか。</li>
+    </ul>
+  </details>
+  <details>
+    <summary>こういう案もある: SDK の包みを別のパッケージに分ける</summary>
+    <figure class="code-card">
+      <div class="code-head"><span>VendorPaymentKit <small>SDK の取得を軽くしたくなったら移る形</small></span></div>
+      <div class="scroll"><pre><code class="language-json">{ "name": "vendor-payment-kit", "dependencies": { "payment-core": "^1.0.0", "vendor-sdk": "^4.2.0" } }</code></pre></div>
+    </figure>
+  </details>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+<script>if (window.hljs) { document.querySelectorAll("pre code[class*=language-]").forEach(function (el) { window.hljs.highlightElement(el); }); }</script>

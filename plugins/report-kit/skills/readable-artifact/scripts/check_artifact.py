@@ -529,6 +529,77 @@ def check_scroll_boxes(p, lim):
     return units
 
 
+# --- コード -------------------------------------------------------------------
+
+CODE_BOX = ("figure", "section", "article", "details", "main", "#root")
+NUM_CLASS = re.compile(r"(^|-)num(text)?$")
+NO_COLOR = {"nohighlight", "language-plaintext", "language-text"}
+
+
+def code_blocks(p):
+    return [n for n in p.nodes if n.tag == "pre" and "mermaid" not in n.classes()]
+
+
+def check_code_blocks(p, lim):
+    """1 つの枠（figure・節など）に複数のコードがあるとき、それぞれの前に見出しか説明の文があるか"""
+    boxes = {}
+    for n in code_blocks(p):
+        box = next(a for a in n.ancestors() if a.tag in CODE_BOX)
+        boxes.setdefault(id(box), (box, []))[1].append(n)
+    units = []
+    for box, pres in boxes.values():
+        if len(pres) < 2:
+            continue
+        ids, seen = {id(x) for x in pres}, False
+        for n in box.walk():
+            if id(n) in ids:
+                units.append((seen, f"1 つの枠にコードが {len(pres)} 個あり、見出しの無いものがある: {short(n.inner_text(), 30)}"))
+                seen = False
+            elif n.tag == "#text" and n.text.strip() and not hidden(n) and not any(a.tag == "pre" for a in n.ancestors()):
+                seen = True
+    return units
+
+
+def check_code_color(p, lim):
+    """pre の中の code に言語の class があり、色分けの仕組み（読み込み・呼び出し・色の変数）があるか"""
+    codes = [c for n in code_blocks(p) for c in n.walk() if c.tag == "code"]
+    codes = [c for c in codes if not ((c.classes() | c.parent.classes()) & NO_COLOR)]
+    if not codes:
+        return []
+    units = [(any(k.startswith("language-") for k in c.classes() | c.parent.classes()),
+              f"コードに言語の class（language-…）が無い: {short(c.inner_text(), 30)}") for c in codes]
+    srcs = [n.attrs.get("src") or "" for n in p.nodes if n.tag == "script"]
+    prism = any(re.search(r"prism", s, re.I) for s in srcs)
+    hljs = any(re.search(r"highlight(\.min)?\.js", s) for s in srcs)
+    units.append((hljs or prism, "色分けのスクリプト（highlight.js か Prism）を読み込んでいない"))
+    inline = "".join(c.text for n in p.nodes if n.tag == "script" and not n.attrs.get("src") for c in n.children if c.tag == "#text")
+    if hljs and not prism:
+        units.append((bool(re.search(r"highlight(Element|All)\b", inline)), "highlight.js を読み込んだが、呼んでいない"))
+    token_color = re.search(r"\.(hljs-[\w-]+|token)[^{]*\{[^}]*color\s*:", p.css)
+    units.append((bool(token_color), "色分けの class（.hljs-… か .token）に色を当てていない"))
+    return units
+
+
+def _num(n):
+    t = n.inner_text().strip()
+    return t if re.fullmatch(r"\d{1,2}", t) else None
+
+
+def check_code_numbers(p, lim):
+    """コードの見出しに番号があるとき、図（SVG）の番号のバッジと同じ番号の組か"""
+    in_svg = lambda n: n.tag == "svg" or any(a.tag == "svg" for a in n.ancestors())
+    num = lambda n: any(NUM_CLASS.search(k) for k in n.classes())
+    figs = {id(f): f for n in code_blocks(p) for f in [next((a for a in n.ancestors() if a.tag == "figure"), None)] if f}
+    codes = {d for f in figs.values() for n in f.walk()
+             if n.tag != "#text" and num(n) and not in_svg(n) and (d := _num(n))}
+    if not codes:
+        return []
+    badges = {d for n in p.nodes if n.tag == "text" and in_svg(n) and num(n) and (d := _num(n))}
+    return [(d in badges and d in codes,
+             f"番号 {d} が" + ("図に無い（コードの見出しだけにある）" if d not in badges else "コードの見出しに無い（図だけにある）"))
+            for d in sorted(badges | codes, key=int)]
+
+
 CHECKS = [
     ("lead", "readability", "先頭の要点", check_lead),
     ("section-prose", "readability", "節ごとの文の量", check_section_prose),
@@ -539,12 +610,17 @@ CHECKS = [
     ("page-prose", "readability", "ページ全体の文の量", check_page_prose),
     ("repeat", "readability", "同じことを繰り返さない", check_repeats),
     ("shape", "readability", "関係を並べず線で描く", check_shape),
+    ("code-block", "readability", "コードを置き場所ごとに分けて見出しを付ける", check_code_blocks),
+    ("code-color", "readability", "コードに色を付ける", check_code_color),
+    ("code-number", "readability", "コードの番号と図の番号を揃える", check_code_numbers),
     ("skeleton", "publish", "骨組み（title と style から始める）", check_skeleton),
     ("theme", "publish", "色の変数と 2 つのテーマ", check_theme),
     ("color-literal", "publish", ":root の外で色を直書きしない", check_color_literals),
     ("external", "publish", "外部の読み込み", check_external),
     ("scroll-box", "publish", "スマホの幅で横にはみ出さない", check_scroll_boxes),
 ]
+# 対象（コード）が無いページでは点に入れない。ほかの検査も空なら外す形は、既存のケースの点が動くので採らない
+ONLY_WHEN_FOUND = {"code-block", "code-color", "code-number"}
 
 
 def load_limits(path=None):
@@ -557,11 +633,15 @@ def run(html, limits=None):
     p = Page(html)
     results = []
     for cid, group, label, fn in CHECKS:
-        r, failed = ratio(fn(p, limits.get(cid, {})))
+        units = fn(p, limits.get(cid, {}))
+        if cid in ONLY_WHEN_FOUND and not units:
+            results.append({"id": cid, "group": group, "label": label, "ratio": None, "pass": True, "failed": []})
+            continue
+        r, failed = ratio(units)
         results.append({"id": cid, "group": group, "label": label, "ratio": round(r, 3), "pass": r == 1.0, "failed": failed})
     scores = {}
     for g in ("readability", "publish"):
-        rs = [x["ratio"] for x in results if x["group"] == g]
+        rs = [x["ratio"] for x in results if x["group"] == g and x["ratio"] is not None]
         scores[g] = round(100 * sum(rs) / len(rs))
     return {"scores": scores, "checks": results}
 
@@ -734,7 +814,8 @@ def main():
         print(f"readability {out['scores']['readability']} / publish {out['scores']['publish']}")
         for c in out["checks"]:
             mark = "ok  " if c["pass"] else "NG  "
-            print(f"{mark}{c['group'][:4]} {c['id']:<14} {c['ratio']:.2f}  {c['label']}")
+            r = "  - " if c["ratio"] is None else f"{c['ratio']:.2f}"
+            print(f"{mark}{c['group'][:4]} {c['id']:<14} {r}  {c['label']}")
             for d in c["failed"][:6]:
                 print(f"        - {d}")
             if len(c["failed"]) > 6:

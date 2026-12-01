@@ -1,0 +1,87 @@
+<title>決済の処理を PaymentKit に切り出す</title>
+<style>
+:root {
+  --bg: #f5f6f8; --surface: #ffffff; --fg: #1d2430; --muted: #5d6878; --line: #d6dbe3;
+  --chg: #b4521d; --chg-soft: #fbeadf;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #14181f; --surface: #1b212b; --fg: #e5e9ef; --muted: #9ba6b5; --line: #303a47;
+    --chg: #f2a774; --chg-soft: #3b291c;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #14181f; --surface: #1b212b; --fg: #e5e9ef; --muted: #9ba6b5; --line: #303a47;
+  --chg: #f2a774; --chg-soft: #3b291c;
+  color-scheme: dark;
+}
+body { background: var(--bg); color: var(--fg); font-size: 15px; line-height: 1.75; margin: 0;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 24px 48px; }
+.page { max-width: 880px; margin-inline: auto; }
+.scroll { overflow-x: auto; }
+figure { margin: 0 0 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+figcaption { font-size: 13px; color: var(--muted); margin-top: 8px; }
+.dep { display: block; width: 100%; height: auto; min-width: 512px; }
+.d-node { fill: var(--surface); stroke: var(--muted); stroke-width: 1.5; }
+.d-node.is-chg { fill: var(--chg-soft); stroke: var(--chg); }
+.d-edge { stroke: var(--muted); stroke-width: 1.5; fill: none; }
+.d-head { fill: var(--muted); }
+.d-label { fill: var(--fg); font-size: 13px; }
+pre { margin: 0; font-size: 12.5px; line-height: 1.55; }
+</style>
+
+<div class="page">
+  <h1>決済の処理を PaymentKit に切り出す</h1>
+  <ul>
+    <li>決済の処理を、本体から PaymentKit パッケージに移す。</li>
+    <li>本体は、決済の SDK を持たない核にだけ依存する。</li>
+    <li>画面のコードは変えない。</li>
+  </ul>
+
+  <h2>依存の向き</h2>
+  <figure>
+    <div class="scroll">
+      <svg class="dep" viewBox="0 0 640 230" role="img" aria-label="本体の Bridge が Core に依存し、App が Vendor と Bridge に依存する">
+        <defs>
+          <marker id="b-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="d-head"/></marker>
+        </defs>
+        <rect x="20" y="20" width="160" height="40" rx="8" class="d-node is-chg"/>
+        <text x="100" y="45" text-anchor="middle" class="d-label">Core</text>
+        <rect x="240" y="20" width="160" height="40" rx="8" class="d-node is-chg"/>
+        <text x="320" y="45" text-anchor="middle" class="d-label">Vendor</text>
+        <rect x="20" y="170" width="160" height="40" rx="8" class="d-node is-chg"/>
+        <text x="100" y="195" text-anchor="middle" class="d-label">Bridge</text>
+        <rect x="240" y="170" width="160" height="40" rx="8" class="d-node"/>
+        <text x="320" y="195" text-anchor="middle" class="d-label">App</text>
+        <line x1="100" y1="170" x2="100" y2="62" class="d-edge" marker-end="url(#b-a)"/>
+        <line x1="320" y1="170" x2="320" y2="62" class="d-edge" marker-end="url(#b-a)"/>
+        <line x1="240" y1="190" x2="182" y2="190" class="d-edge" marker-end="url(#b-a)"/>
+      </svg>
+    </div>
+    <figcaption>矢印は「依存する側 → される側」。色の所が新しい。</figcaption>
+  </figure>
+
+  <h2>コード</h2>
+  <figure>
+    <div class="scroll"><pre><code>export interface PaymentClient {
+  charge(amount: Money, method: MethodId): Promise&lt;Receipt&gt;;
+  refund(receiptId: string): Promise&lt;void&gt;;
+}
+export type Money = { value: number; currency: string };</code></pre>
+    <pre><code>import { PaymentClient } from "payment-core";
+import { VendorSdk } from "vendor-sdk";
+
+export class VendorPaymentClient implements PaymentClient {
+  static async start(key: string): Promise&lt;VendorPaymentClient&gt; {
+    return new VendorPaymentClient(await VendorSdk.init(key));
+  }
+}</code></pre>
+    <pre><code>import { PaymentClient } from "payment-core";
+
+export function makePaymentService(client: () =&gt; Promise&lt;PaymentClient&gt;) {
+  return { checkout: async (cart: Cart) =&gt; (await client()).charge(cart.total, cart.method) };
+}</code></pre></div>
+    <figcaption>案のコード。上から順に、核・SDK の包み・本体の橋渡し。</figcaption>
+  </figure>
+</div>

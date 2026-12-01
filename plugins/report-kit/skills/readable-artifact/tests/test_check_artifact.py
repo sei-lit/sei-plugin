@@ -283,6 +283,77 @@ class Readability(unittest.TestCase):
         self.assertFalse(check(ng, "shape")["pass"])
 
 
+HLJS = ('<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>'
+        '<script>hljs.highlightAll();</script>')
+HLJS_CSS = THEME.replace(".scroll {", ".hljs-keyword { color: var(--fg); } .scroll {")
+
+
+def card(n, code, lang="language-ts"):
+    head = f'<div class="code-head"><span class="num">{n}</span>置き場所 {n}</div>' if n else ""
+    return f'<figure class="code-card">{head}<pre><code class="{lang}">{code}</code></pre></figure>'
+
+
+def badges(*ns):
+    return "<figure><svg viewBox='0 0 100 50'>" + "".join(
+        f'<circle class="d-num"/><text class="d-numtext">{n}</text>' for n in ns) + "</svg></figure>"
+
+
+class Code(unittest.TestCase):
+    def test_page_without_code_is_not_scored_by_code_checks(self):
+        html = page("<h2>節</h2><p>文。</p>")
+        out = check_artifact.run(html)
+        for cid in ("code-block", "code-color", "code-number"):
+            self.assertIsNone(check(html, cid)["ratio"])
+        self.assertEqual(out["scores"]["readability"], 100)
+
+    def test_several_code_blocks_in_one_figure_without_headings_fail(self):
+        ng = page("<h2>節</h2><figure><pre><code>a()</code></pre><pre><code>b()</code></pre></figure>")
+        self.assertFalse(check(ng, "code-block")["pass"])
+
+    def test_one_card_per_code_block_with_a_heading_passes(self):
+        ok = page("<h2>節</h2>" + card(1, "a()") + card(2, "b()"))
+        self.assertTrue(check(ok, "code-block")["pass"])
+
+    def test_code_blocks_back_to_back_in_a_section_fail(self):
+        ng = page("<section><h2>節</h2><pre><code>a()</code></pre><pre><code>b()</code></pre></section>")
+        self.assertFalse(check(ng, "code-block")["pass"])
+
+    def test_code_without_language_class_or_highlighter_fails(self):
+        ng = page("<h2>節</h2><pre><code>a()</code></pre>")
+        self.assertFalse(check(ng, "code-color")["pass"])
+
+    def test_language_class_highlighter_and_token_colors_pass(self):
+        ok = HLJS_CSS + LEAD + "<h2>節</h2>" + card(None, "a()") + HLJS
+        self.assertTrue(check(ok, "code-color")["pass"])
+
+    def test_highlighter_loaded_but_never_called_fails(self):
+        ng = HLJS_CSS + LEAD + "<h2>節</h2>" + card(None, "a()") + HLJS.replace("hljs.highlightAll();", "")
+        self.assertFalse(check(ng, "code-color")["pass"])
+
+    def test_plain_pre_and_nohighlight_are_not_colored(self):
+        ok = page('<h2>節</h2><pre>$ make test</pre><pre><code class="nohighlight">ok</code></pre>')
+        self.assertIsNone(check(ok, "code-color")["ratio"])
+
+    def test_mermaid_is_not_code(self):
+        ok = page('<h2>節</h2><pre class="mermaid">flowchart LR; a-->b</pre><pre class="mermaid">flowchart LR; c-->d</pre>')
+        self.assertIsNone(check(ok, "code-block")["ratio"])
+        self.assertIsNone(check(ok, "code-color")["ratio"])
+
+    def test_numbers_on_code_and_figure_must_match(self):
+        ok = page("<h2>節</h2>" + badges(1, 2) + card(1, "a()") + card(2, "b()"))
+        ng = page("<h2>節</h2>" + badges(1, 2, 3) + card(1, "a()") + card(2, "b()"))
+        self.assertTrue(check(ok, "code-number")["pass"])
+        self.assertFalse(check(ng, "code-number")["pass"])
+
+    def test_numbered_code_without_badges_in_the_figure_fails(self):
+        ng = page("<h2>節</h2><figure><svg viewBox='0 0 100 50'></svg></figure>" + card(1, "a()"))
+        self.assertFalse(check(ng, "code-number")["pass"])
+
+    def test_figure_numbers_without_numbered_code_are_not_checked(self):
+        ok = page("<h2>節</h2>" + badges(1, 2) + card(None, "a()"))
+        self.assertIsNone(check(ok, "code-number")["ratio"])
+
+
 class Publish(unittest.TestCase):
     def test_skeleton_tags_fail(self):
         ng = "<!DOCTYPE html><html><head>" + THEME + "</head><body>" + LEAD + "</body></html>"

@@ -1,7 +1,7 @@
 # 図の雛形
 
 写して、部品の名前と座標だけを替えて使う。例の題材は「通知の配信を、夜間のバッチからキューに移す」。
-すべての雛形は `tests/cases/labels-without-lines/after.html` に入っていて、`check_artifact.py` と `render_check.py` を通る。
+1〜8 の雛形は `tests/cases/labels-without-lines/after.html`、まとまりの枠と 9 は `tests/cases/code-without-blocks/after.html`（題材は「決済の処理をパッケージに切り出す」）に入っていて、`check_artifact.py` を通る。
 
 目次:
 
@@ -13,6 +13,7 @@
 6. 選択肢の比較: 表
 7. 確かさのラベルと、根拠の折りたたみ
 8. 画像を埋め込む
+9. 図と番号で対応させたコード
 
 ## 1. 共通の CSS
 
@@ -122,6 +123,27 @@ figcaption { color: var(--muted); font-size: 13px; }
 </figure>
 ```
 
+箱の文字は、名前と中身（何が入るか）を「名前（中身）」の形で書く。名前だけの箱は、読む人が何の箱か分からない。
+
+まとまり（パッケージ・サービスの境界）は、中の箱より外側に点線の枠を描き、枠の左上に名前と性質を書く。
+枠の上の辺と中の箱の間は 34 空け、名前の文字を置く。依存は矢印、所属は枠で表し、所属を矢印で描かない。
+コードと対応させる箱には、左上の角に番号のバッジを置く（9 のコードの見出しと同じ番号）。
+
+```css
+.d-group { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 6 4; }
+.d-num { fill: var(--accent); }
+.d-numtext { fill: var(--surface); font-size: 12px; font-weight: 600; font-family: var(--font-text); }
+```
+
+```html
+<rect x="20" y="14" width="640" height="92" rx="10" class="d-group"/>
+<text x="36" y="34" class="d-note">PaymentKit（本体に依存しない）</text>
+<rect x="40" y="48" width="270" height="40" rx="8" class="d-node is-chg"/>
+<text x="175" y="73" text-anchor="middle" class="d-label">PaymentCore（型と口。SDK なし）</text>
+<!-- 番号のバッジ: 箱の左上の角に半径 11 の円。class の d-num と d-numtext を検査が数える -->
+<circle cx="40" cy="48" r="11" class="d-num"/><text x="40" y="52" text-anchor="middle" class="d-numtext">1</text>
+```
+
 確かめる点（`render_check.py` が検出する）: 文字が箱からはみ出していない、文字どうしが重ならない、文字が図の外に出ない。
 矢印の名前は箱や線と重ならない位置（線の右か上に 6〜8px ずらす）に置く。
 
@@ -169,6 +191,20 @@ mermaid（`<pre class="mermaid">flowchart TD ...</pre>`）でも描ける。座�
   </div>
   <figcaption>変わるのは送る時期だけで、DB への書き方は変えない。</figcaption>
 </figure>
+```
+
+比べる観点が 3 つ以上あるときは、左に行の名前の列を置く（`.ba` を 3 列にする）。
+
+```css
+.ba.has-name { grid-template-columns: minmax(64px, 0.5fr) minmax(0, 1fr) minmax(0, 1fr); }
+.ba-name { font-size: 13px; color: var(--muted); align-self: center; }
+```
+
+```html
+<div class="ba has-name">
+  <span class="ba-head"></span><span class="ba-head">今</span><span class="ba-head">案</span>
+  <span class="ba-name">本体の依存</span><div class="ba-cell">SDK に直接</div><div class="ba-cell is-chg">核にだけ</div>
+</div>
 ```
 
 部品どうしの線が要る比較（つなぎ方が変わる）は、2 の SVG を左右に 2 枚並べるか、
@@ -258,6 +294,9 @@ PC では左から右、スマホの幅では上から下に並び替わる。
 </figure>
 ```
 
+案が 3 つで観点が案より多いときは、向きを変えて行 = 観点、列 = 案にする（列の見出しに「A. …」と案の名前を書く）。
+表の下に、案を選んだ場合の順番を 4 の流れの図で置く（「A か B を選んだときの順番」）。
+
 ```css
 table { border-collapse: collapse; width: 100%; min-width: 560px; font-size: 14px; }
 th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--line); }
@@ -288,6 +327,12 @@ summary { cursor: pointer; font-weight: 600; }
 </details>
 ```
 
+確かめたら、ラベルを書き換える（推定 → 実行した）。表のラベルと、図の説明の中のラベルの両方を直す。
+
+文の量が `page-prose` を超えたら、相手に聞くことと未確認の一覧を折りたたみに入れ、summary に件数を書く
+（「相手に確かめたいこと（2 点）」）。採らない案や「こういう案もある」程度の案は、ページの最後の折りたたみに入れる。
+見出しが折りたたみだけの節は、summary の字数が `figure-first` に数えられる。summary は 1 つ 20 字ほどにする。
+
 ## 8. 画像を埋め込む
 
 公開先は外の画像を読めない（`<img src="https://…">` は表示されない）。画像は data: の URL で埋め込む。
@@ -296,3 +341,48 @@ summary { cursor: pointer; font-weight: 600; }
 - macOS では `sips -Z 1200 -s format jpeg -s formatOptions 70 in.png --out out.jpg` で縮め、`base64 -i out.jpg` の結果を `<img src="data:image/jpeg;base64,…">` に入れる。
 - 画像の中の文字に説明を任せない。何を見ればよいかを `<figcaption>` に書き、`alt` にも同じことを書く。
 - 線と箱で描ける図は、画像にせず SVG で描く（暗いテーマで色が変わらず、拡大しても崩れないため）。
+
+## 9. 図と番号で対応させたコード
+
+置き場所が 2 か所以上あるコードは、置き場所ごとに 1 枚のカードにする。決まり（検査の ID は SKILL.md の 3）:
+
+- カードの見出しに、図の箱と同じ番号・置き場所（パッケージやファイル）・一言の役割を書く（`code-block`、`code-number`）。
+- 新しく作る所のカードは、見出しに図と同じ色（`is-chg`）を付ける。
+- `<code>` に `language-…` の class を付け、highlight.js で色を付ける（`code-color`）。
+  コマンドや出力は `<pre>` だけで書くか `class="nohighlight"` を付け、色分けしない。
+- 色は `.hljs-…` の class に `:root` の変数を当てる。highlight.js のテーマの CSS は外の stylesheet になり、`external` で落ちる。
+- 節の頭に、出どころを 1 行で書く（「案で、コンパイルしていない。番号は上の図と同じ」）。
+- 既にあるファイルに足す所は `language-diff` にし、足す行を `+` で書く。
+
+```css
+:root { --code-bg: #f7f9fc; --code-kw: #8a3ea8; --code-type: #1f6f8b; --code-str: #2b7a55; }
+/* 暗いテーマ（2 か所）: --code-bg: #141a23; --code-kw: #d59cf0; --code-type: #7fc8e0; --code-str: #75cfa5; */
+.code-card { padding: 0; gap: 0; overflow: hidden; }
+.code-head { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-bottom: 1px solid var(--line); font-size: 13px; font-weight: 600; }
+.code-head.is-chg { background: var(--chg-soft); }
+.code-head small { font-weight: 400; color: var(--muted); font-size: 12px; }
+.num { flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: var(--surface); font-size: 12.5px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; }
+.code-card .scroll { background: var(--code-bg); padding: 12px 14px; }
+pre { margin: 0; font-size: 12.5px; line-height: 1.55; }
+pre code { font-family: ui-monospace, "SF Mono", Menlo, monospace; white-space: pre; }
+.hljs-keyword, .hljs-literal, .hljs-built_in { color: var(--code-kw); }
+.hljs-type, .hljs-title, .hljs-title.class_, .hljs-title.function_ { color: var(--code-type); }
+.hljs-string, .hljs-number, .hljs-addition { color: var(--code-str); }
+.hljs-deletion { color: var(--chg); }
+.hljs-comment { color: var(--muted); }
+```
+
+```html
+<p class="meta">案で、コンパイルしていない。番号は上の図と同じ。</p>
+<figure class="code-card">
+  <div class="code-head is-chg"><span class="num">1</span><span>PaymentCore <small>PaymentKit。SDK を知らない</small></span></div>
+  <div class="scroll"><pre><code class="language-typescript">export interface PaymentClient {
+  charge(amount: Money, method: MethodId): Promise&lt;Receipt&gt;;
+}</code></pre></div>
+</figure>
+<!-- ページの最後に 1 回。highlight.min.js（common の版）は typescript・swift・kotlin・diff・json などを含む -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+<script>if (window.hljs) { document.querySelectorAll("pre code[class*=language-]").forEach(function (el) { window.hljs.highlightElement(el); }); }</script>
+```
+
+common の版に無い言語は、`languages/<言語>.min.js` を同じ版で足す。
