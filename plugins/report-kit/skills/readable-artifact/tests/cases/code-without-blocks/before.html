@@ -35,7 +35,7 @@ pre { margin: 0; font-size: 12.5px; line-height: 1.55; }
   <h1>決済の処理を PaymentKit に切り出す</h1>
   <ul>
     <li>決済の処理を、本体から PaymentKit パッケージに移す。</li>
-    <li>本体は、決済の SDK を持たない核にだけ依存する。</li>
+    <li>本体が使ってよいのは、SDK を含まない PaymentCore だけにする。</li>
     <li>画面のコードは変えない。</li>
   </ul>
 

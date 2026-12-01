@@ -330,6 +330,10 @@ class Code(unittest.TestCase):
         ng = HLJS_CSS + LEAD + "<h2>節</h2>" + card(None, "a()") + HLJS.replace("hljs.highlightAll();", "")
         self.assertFalse(check(ng, "code-color")["pass"])
 
+    def test_command_and_output_in_plain_pre_are_not_code(self):
+        ok = page("<h2>節</h2><pre>$ make test</pre><pre>ok 12 tests</pre>")
+        self.assertIsNone(check(ok, "code-block")["ratio"])
+
     def test_plain_pre_and_nohighlight_are_not_colored(self):
         ok = page('<h2>節</h2><pre>$ make test</pre><pre><code class="nohighlight">ok</code></pre>')
         self.assertIsNone(check(ok, "code-color")["ratio"])

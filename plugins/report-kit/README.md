@@ -43,4 +43,5 @@ description の条件により発動するほか、`/report-kit:readable-artifac
 - mermaid の図は公開先が描くもので、`render_check.py` では描かれない。
 - コードの検査（`code-block`・`code-color`・`code-number`）は、1 つの `<pre>` に複数の置き場所のコードを続けた形を見つけない（コメントの区切りと見分けられない）。
   図とコードの番号は、雛形の class（`num`・`d-num`・`d-numtext`）を持つ要素だけを数える。
+  見出しの無いコードを 1 つずつ別の `<figure>` に入れた形も通る。`<code>` の無い `<pre>`（コマンドや出力）はコードとして数えない。
 - 図の箱に名前だけを書き、中身を書いていないことは検査しない。

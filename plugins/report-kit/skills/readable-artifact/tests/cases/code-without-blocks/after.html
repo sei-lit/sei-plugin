@@ -76,7 +76,7 @@ summary { cursor: pointer; font-weight: 600; }
   <h1>決済の処理を PaymentKit に切り出す</h1>
   <ul>
     <li>決済の処理を、本体から PaymentKit パッケージに移す。</li>
-    <li>本体は、決済の SDK を持たない核にだけ依存する。</li>
+    <li>本体が使ってよいのは、SDK を含まない PaymentCore だけにする。</li>
     <li>画面のコードは変えない。</li>
   </ul>
 
@@ -99,7 +99,7 @@ summary { cursor: pointer; font-weight: 600; }
         <rect x="40" y="170" width="270" height="40" rx="8" class="d-node is-chg"/>
         <text x="175" y="195" text-anchor="middle" class="d-label">PaymentBridge（本体への橋渡し）</text>
         <rect x="370" y="244" width="270" height="40" rx="8" class="d-node"/>
-        <text x="505" y="269" text-anchor="middle" class="d-label">App（組み立てだけ）</text>
+        <text x="505" y="269" text-anchor="middle" class="d-label">App（起動時に組み立てる）</text>
         <line x1="370" y1="68" x2="312" y2="68" class="d-edge is-chg" marker-end="url(#a-chg)"/>
         <line x1="175" y1="170" x2="175" y2="90" class="d-edge is-chg" marker-end="url(#a-chg)"/>
         <line x1="505" y1="244" x2="505" y2="90" class="d-edge" marker-end="url(#a-a)"/>
@@ -109,7 +109,7 @@ summary { cursor: pointer; font-weight: 600; }
         <circle cx="40" cy="170" r="11" class="d-num"/><text x="40" y="174" text-anchor="middle" class="d-numtext">3</text>
       </svg>
     </div>
-    <figcaption>点線の枠がパッケージで、矢印は依存の向き。番号は下のコードと同じで、色の所が新しい。</figcaption>
+    <figcaption>点線の枠がパッケージで、矢印は依存の向き。番号は下のコードの見出しと対応し、色の箱を新しく作る。</figcaption>
   </figure>
 
   <h2>案のコード</h2>
@@ -123,7 +123,7 @@ summary { cursor: pointer; font-weight: 600; }
 export type Money = { value: number; currency: string };</code></pre></div>
   </figure>
   <figure class="code-card">
-    <div class="code-head is-chg"><span class="num">2</span><span>VendorPayment <small>PaymentKit。SDK を import するのはここだけ</small></span></div>
+    <div class="code-head is-chg"><span class="num">2</span><span>VendorPayment <small>PaymentKit。vendor-sdk を読み込む唯一の場所</small></span></div>
     <div class="scroll"><pre><code class="language-typescript">import { PaymentClient } from "payment-core";
 import { VendorSdk } from "vendor-sdk";
 
@@ -147,34 +147,34 @@ export function makePaymentService(client: () =&gt; Promise&lt;PaymentClient&gt;
     <div class="ba has-name">
       <span class="ba-head"></span><span class="ba-head">今</span><span class="ba-head">案</span>
       <span class="ba-name">決済のコード</span><div class="ba-cell">本体の中</div><div class="ba-cell is-chg">PaymentKit の中</div>
-      <span class="ba-name">本体の依存</span><div class="ba-cell">SDK に直接</div><div class="ba-cell is-chg">核にだけ</div>
+      <span class="ba-name">本体の依存</span><div class="ba-cell">SDK を直接呼ぶ</div><div class="ba-cell is-chg">PaymentCore を通す</div>
       <span class="ba-name">画面のコード</span><div class="ba-cell">今の口</div><div class="ba-cell">同じ</div>
     </div>
     <figcaption>色の所が変わる。画面は今の口のまま使える <span class="lbl is-run">実行した</span></figcaption>
   </figure>
 
-  <h2>切り替え方の 3 案</h2>
+  <h2>移し方の 3 案</h2>
   <figure>
     <div class="scroll">
       <table>
-        <thead><tr><th>観点</th><th>A. 設定で切り替える</th><th>B. 段階的に配る</th><th>C. 一度に替える</th></tr></thead>
+        <thead><tr><th>観点</th><th>A. 画面ごとに移す</th><th>B. 新しい画面から使う</th><th>C. まとめて移す</th></tr></thead>
         <tbody>
-          <tr><td>戻し方</td><td>設定を戻す</td><td>配る割合を 0 にする</td><td>もう一度リリースする</td></tr>
-          <tr><td>アプリに入るコード</td><td>旧と新の両方</td><td>旧と新の両方</td><td>新だけ</td></tr>
-          <tr><td>費用</td><td>設定の仕組みが要る</td><td>割合を見る人が要る</td><td>戻すのに日数がかかる</td></tr>
+          <tr><td>一度に変わる画面</td><td>1 つ</td><td>新しい画面だけ</td><td>すべて</td></tr>
+          <tr><td>問題が出たとき</td><td>その画面だけ前の呼び方に戻す</td><td>新しい画面を閉じる</td><td>全体を戻す</td></tr>
+          <tr><td>終わるまで</td><td>画面の数だけ PR が要る</td><td>古い画面が残り続ける</td><td>PR は 1 つで大きい</td></tr>
         </tbody>
       </table>
     </div>
-    <figcaption>A と B は、先に SDK だけを移す必要がある <span class="lbl is-guess">推定</span></figcaption>
+    <figcaption>A を勧める。どの案でも、PaymentCore を先に作る <span class="lbl is-guess">推定</span></figcaption>
   </figure>
   <figure>
     <ol>
-      <li>SDK だけを移す</li>
-      <li>新しいコードを入れる（既定は旧）</li>
-      <li>外から新に切り替える</li>
-      <li>旧のコードを消す</li>
+      <li>PaymentCore を作る</li>
+      <li>決済の画面を 1 つ移す</li>
+      <li>残りの画面を順に移す</li>
+      <li>本体の決済のコードを消す</li>
     </ol>
-    <figcaption>A か B を選んだときの順番。</figcaption>
+    <figcaption>A を選んだときの順番。</figcaption>
   </figure>
 
   <h2>細かい根拠</h2>
@@ -188,7 +188,7 @@ export function makePaymentService(client: () =&gt; Promise&lt;PaymentClient&gt;
   <details>
     <summary>こういう案もある: SDK の包みを別のパッケージに分ける</summary>
     <figure class="code-card">
-      <div class="code-head"><span>VendorPaymentKit <small>SDK の取得を軽くしたくなったら移る形</small></span></div>
+      <div class="code-head"><span>VendorPaymentKit <small>依存の取得が重くなったら移る形</small></span></div>
       <div class="scroll"><pre><code class="language-json">{ "name": "vendor-payment-kit", "dependencies": { "payment-core": "^1.0.0", "vendor-sdk": "^4.2.0" } }</code></pre></div>
     </figure>
   </details>

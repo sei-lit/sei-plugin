@@ -537,7 +537,8 @@ NO_COLOR = {"nohighlight", "language-plaintext", "language-text"}
 
 
 def code_blocks(p):
-    return [n for n in p.nodes if n.tag == "pre" and "mermaid" not in n.classes()]
+    """pre の中に code があるもの。code の無い pre（コマンドや出力）と mermaid の図は除く"""
+    return [n for n in p.nodes if n.tag == "pre" and "mermaid" not in n.classes() and any(c.tag == "code" for c in n.walk())]
 
 
 def check_code_blocks(p, lim):

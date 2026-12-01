@@ -203,7 +203,7 @@ mermaid（`<pre class="mermaid">flowchart TD ...</pre>`）でも描ける。座�
 ```html
 <div class="ba has-name">
   <span class="ba-head"></span><span class="ba-head">今</span><span class="ba-head">案</span>
-  <span class="ba-name">本体の依存</span><div class="ba-cell">SDK に直接</div><div class="ba-cell is-chg">核にだけ</div>
+  <span class="ba-name">本体の依存</span><div class="ba-cell">SDK を直接呼ぶ</div><div class="ba-cell is-chg">PaymentCore を通す</div>
 </div>
 ```
 
@@ -295,7 +295,7 @@ PC では左から右、スマホの幅では上から下に並び替わる。
 ```
 
 案が 3 つで観点が案より多いときは、向きを変えて行 = 観点、列 = 案にする（列の見出しに「A. …」と案の名前を書く）。
-表の下に、案を選んだ場合の順番を 4 の流れの図で置く（「A か B を選んだときの順番」）。
+表の下に、案を選んだ場合の順番を 4 の流れの図で置く（「A を選んだときの順番」）。
 
 ```css
 table { border-collapse: collapse; width: 100%; min-width: 560px; font-size: 14px; }
@@ -331,7 +331,7 @@ summary { cursor: pointer; font-weight: 600; }
 
 文の量が `page-prose` を超えたら、相手に聞くことと未確認の一覧を折りたたみに入れ、summary に件数を書く
 （「相手に確かめたいこと（2 点）」）。採らない案や「こういう案もある」程度の案は、ページの最後の折りたたみに入れる。
-見出しが折りたたみだけの節は、summary の字数が `figure-first` に数えられる。summary は 1 つ 20 字ほどにする。
+折りたたみだけの節でも、summary の字数は `figure-first` に数えられ、上限を超えると落ちる。検査の側の課題で、今は summary を短くして避ける。
 
 ## 8. 画像を埋め込む
 
