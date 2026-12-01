@@ -8,7 +8,10 @@
   "page-prose": {"max_chars": 2000},
   "repeat": {"min_chars": 20},
   "shape": {"chips_min": 8, "arrows_min": 3},
+  "code-block": {},
+  "code-color": {},
+  "code-number": {},
   "scroll-box": {"svg_max_width": 400},
   "external": {"data_uri_max": 400000},
-  "gap": {"boundary": 80}
+  "gap": {"boundary": 85}
 }

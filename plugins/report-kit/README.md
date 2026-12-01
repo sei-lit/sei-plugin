@@ -11,7 +11,7 @@
 | パス | 内容 |
 | --- | --- |
 | `skills/readable-artifact/SKILL.md` | 書く前に決めること（内容の形ごとの図）、文の量の上限、図の作り方、確かめ方、既にあるページの直し方 |
-| `skills/readable-artifact/references/figure-patterns.md` | 写して使う図の雛形（SVG の依存の図、前と後、流れ、時期、比較の表、確かさのラベル、画像） |
+| `skills/readable-artifact/references/figure-patterns.md` | 写して使う図の雛形（SVG の依存の図とまとまりの枠、前と後、流れ、時期、比較の表、確かさのラベル、画像、図と番号で対応させたコード） |
 | `skills/readable-artifact/references/verify.md` | 描画を見る手段と、見る点 |
 | `skills/readable-artifact/references/improving.md` | 人の評価からケースを作り、検査とのずれを見て、決まりか数を直す手順 |
 | `skills/readable-artifact/limits.json` | 文の量の上限と、ずれの境目の数。検査はここから読む。SKILL.md の表と同じ数であることをテストで確かめる |
@@ -41,3 +41,7 @@ description の条件により発動するほか、`/report-kit:readable-artifac
 - 「前と後を左右に並べ、変わる所だけに色を付ける」ことは検査していない。前後を別々の節の文で書いたページは、`figure-first` で止まる。
 - `<figure>` の中の文字は、図の説明（figcaption）と表のセルを除いて文の量に数えない。図の中に長い文を書いても検査は止めない。
 - mermaid の図は公開先が描くもので、`render_check.py` では描かれない。
+- コードの検査（`code-block`・`code-color`・`code-number`）は、1 つの `<pre>` に複数の置き場所のコードを続けた形を見つけない（コメントの区切りと見分けられない）。
+  図とコードの番号は、雛形の class（`num`・`d-num`・`d-numtext`）を持つ要素だけを数える。
+  見出しの無いコードを 1 つずつ別の `<figure>` に入れた形も通る。`<code>` の無い `<pre>`（コマンドや出力）はコードとして数えない。
+- 図の箱に名前だけを書き、中身を書いていないことは検査しない。
