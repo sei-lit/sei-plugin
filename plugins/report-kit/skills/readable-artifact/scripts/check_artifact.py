@@ -601,6 +601,22 @@ def check_code_numbers(p, lim):
             for d in sorted(badges | codes, key=int)]
 
 
+def check_image_numbers(p, lim):
+    """画像を含む figure（1 行）ごとに、画像の上の枠の番号と、表の番号が同じ組か"""
+    num = lambda n: n.tag != "#text" and any(NUM_CLASS.search(k) for k in n.classes())
+    in_table = lambda n: any(a.tag == "table" for a in n.ancestors())
+    units = []
+    for f in p.nodes:
+        if f.tag != "figure" or not any(n.tag == "img" for n in f.walk()):
+            continue
+        marks = {d for n in f.walk() if num(n) and not in_table(n) and (d := _num(n))}
+        rows = {d for n in f.walk() if num(n) and in_table(n) and (d := _num(n))}
+        units += [(d in marks and d in rows,
+                   f"番号 {d} が" + ("表に無い（画像の上だけにある）" if d not in rows else "画像の上に無い（表だけにある）"))
+                  for d in sorted(marks | rows, key=int)]
+    return units
+
+
 CHECKS = [
     ("lead", "readability", "先頭の要点", check_lead),
     ("section-prose", "readability", "節ごとの文の量", check_section_prose),
@@ -614,14 +630,15 @@ CHECKS = [
     ("code-block", "readability", "コードを置き場所ごとに分けて見出しを付ける", check_code_blocks),
     ("code-color", "readability", "コードに色を付ける", check_code_color),
     ("code-number", "readability", "コードの番号と図の番号を揃える", check_code_numbers),
+    ("image-number", "readability", "画像の上の番号と表の番号を揃える", check_image_numbers),
     ("skeleton", "publish", "骨組み（title と style から始める）", check_skeleton),
     ("theme", "publish", "色の変数と 2 つのテーマ", check_theme),
     ("color-literal", "publish", ":root の外で色を直書きしない", check_color_literals),
     ("external", "publish", "外部の読み込み", check_external),
     ("scroll-box", "publish", "スマホの幅で横にはみ出さない", check_scroll_boxes),
 ]
-# 対象（コード）が無いページでは点に入れない。ほかの検査も空なら外す形は、既存のケースの点が動くので採らない
-ONLY_WHEN_FOUND = {"code-block", "code-color", "code-number"}
+# 対象（コード・番号付きの画像）が無いページでは点に入れない。ほかの検査も空なら外す形は、既存のケースの点が動くので採らない
+ONLY_WHEN_FOUND = {"code-block", "code-color", "code-number", "image-number"}
 
 
 def load_limits(path=None):
