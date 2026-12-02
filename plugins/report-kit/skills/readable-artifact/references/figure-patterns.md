@@ -423,7 +423,7 @@ common の版に無い言語は、`languages/<言語>.min.js` を同じ版で足
 .shot img { display: block; width: 100%; height: auto; }
 .shot-empty { border: 1.5px dashed var(--line); border-radius: 8px; min-height: 120px; padding: 16px;
   display: flex; align-items: center; justify-content: center; text-align: center; color: var(--muted); font-size: 13px; }
-.mark { position: absolute; border: 2px solid var(--mark-new); border-radius: 3px; }
+.mark { position: absolute; box-sizing: border-box; border: 2px solid var(--mark-new); border-radius: 3px; }
 .mark.is-old { border: 2px dashed var(--mark-old); }
 .mark.is-ds { border: 2px dotted var(--mark-ds); }
 .num { width: 20px; height: 20px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
@@ -433,6 +433,7 @@ common の版に無い言語は、`languages/<言語>.min.js` を同じ版で足
 .mark .num { position: absolute; left: -11px; top: -11px; background: var(--mark-new); color: var(--mark-on); box-shadow: 0 0 0 2px var(--mark-on); }
 .mark.is-old .num { background: var(--mark-old); }
 .mark.is-ds .num { background: var(--mark-ds); }
+.kv, .parts { min-width: 0; }
 .kv th { width: 7em; color: var(--muted); font-weight: 400; white-space: nowrap; }
 .parts tr { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 2px 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .parts th, .parts td { padding: 0; border: 0; }
@@ -442,7 +443,7 @@ common の版に無い言語は、`languages/<言語>.min.js` を同じ版で足
 @media (max-width: 640px) { .shots > figure { grid-template-columns: minmax(0, 1fr); } }
 ```
 
-表には 6 の `min-width` を付けない（右の列の中で横に動き、種類の列が隠れる）。`.scroll` には入れる（`scroll-box`）。
+`.kv, .parts { min-width: 0; }` は、6 の `table` の `min-width` を打ち消す（残すと右の列の中で横に動き、種類の列が隠れる）。表は `.scroll` には入れる（`scroll-box`）。
 
 ```html
 <p class="legend">部品の枠: <span class="kind is-new">新規</span><span class="kind is-old">既存</span><span class="kind is-ds">デザインシステム</span></p>

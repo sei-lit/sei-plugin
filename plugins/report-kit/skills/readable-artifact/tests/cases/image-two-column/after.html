@@ -41,7 +41,7 @@ th, td { text-align: left; vertical-align: top; padding: 6px 10px; border-bottom
 .shot img { display: block; width: 100%; height: auto; }
 .shot-empty { border: 1.5px dashed var(--line); border-radius: 8px; min-height: 120px; padding: 16px;
   display: flex; align-items: center; justify-content: center; text-align: center; color: var(--muted); font-size: 13px; }
-.mark { position: absolute; border: 2px solid var(--mark-new); border-radius: 3px; }
+.mark { position: absolute; box-sizing: border-box; border: 2px solid var(--mark-new); border-radius: 3px; }
 .mark.is-old { border: 2px dashed var(--mark-old); }
 .mark.is-ds { border: 2px dotted var(--mark-ds); }
 .num { width: 20px; height: 20px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
@@ -51,6 +51,7 @@ th, td { text-align: left; vertical-align: top; padding: 6px 10px; border-bottom
 .mark .num { position: absolute; left: -11px; top: -11px; background: var(--mark-new); color: var(--mark-on); box-shadow: 0 0 0 2px var(--mark-on); }
 .mark.is-old .num { background: var(--mark-old); }
 .mark.is-ds .num { background: var(--mark-ds); }
+.kv, .parts { min-width: 0; }
 .kv th { width: 7em; color: var(--muted); font-weight: 400; white-space: nowrap; }
 .kv tr:last-child th, .kv tr:last-child td { border-bottom: 0; }
 .parts tr { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 2px 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
