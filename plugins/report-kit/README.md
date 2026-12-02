@@ -15,6 +15,7 @@
 | `skills/readable-artifact/references/verify.md` | 描画を見る手段と、見る点 |
 | `skills/readable-artifact/references/improving.md` | 人の評価からケースを作り、検査とのずれを見て、決まりか数を直す手順 |
 | `skills/readable-artifact/limits.json` | 文の量の上限と、ずれの境目の数。検査はここから読む。SKILL.md の表と同じ数であることをテストで確かめる |
+| `skills/readable-artifact/THIRD_PARTY_NOTICES.md` | 他のリポジトリ（Mimic）から取り込んだ所と、その許諾文 |
 | `skills/readable-artifact/CHANGELOG.md` | スキルの変更の記録（日付・変えた決まりの ID・きっかけ・前後の点） |
 | `skills/readable-artifact/scripts/check_artifact.py` | 文の量と公開の決まりの検査。2 つの群（readability・publish）の点と、不合格の決まりの ID を出す。評価の記録からケースを作り（`--add-cases`）、全ケースの点と人の評価のずれを出す（`--cases`、`--compare`） |
 | `skills/readable-artifact/scripts/render_check.py` | 手元の Chrome で PC とスマホの幅 × 2 つのテーマを撮り、はみ出しや SVG の文字の重なりを一覧にする |
