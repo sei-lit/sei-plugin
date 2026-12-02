@@ -415,6 +415,10 @@ class SvgSpace(unittest.TestCase):
         self.assertFalse(check(svg(f'<rect x="{e - 1}" y="20" width="50" height="20" fill="var(--fg)"/>'), "svg-space")["pass"])
         self.assertTrue(check(svg(f'<rect x="{e}" y="20" width="50" height="20" fill="var(--fg)"/>'), "svg-space")["pass"])
 
+    def test_background_filling_the_whole_view_is_not_the_outline(self):
+        bg = '<rect x="0" y="0" width="400" height="200" fill="var(--bg)"/>'
+        self.assertTrue(check(svg(bg + box(20, 20)), "svg-space")["pass"])
+
     def test_stroke_from_css_and_text_count_toward_the_outline(self):
         e = S["edge_min"]
         wide = THEME.replace(".scroll {", ".n { stroke: var(--fg); stroke-width: 4; } .scroll {")

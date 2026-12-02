@@ -827,7 +827,7 @@ def check_svg_space(p, lim):
     for svg, view in _measured_svgs(p):
         shapes = _svg_shapes(svg, rules, markers)
         if shapes and shapes[0][0] == "rect" and not shapes[0][3] and _contains(shapes[0][2], view):
-            shapes = shapes[1:]  # 図の全体に敷いた背景は外形に数えない
+            shapes = shapes[1:]  # viewBox いっぱいに敷いた背景は、外形に入れると必ず落ちる
         if not shapes:
             continue
         outer = _box([c for s in shapes for c in (s[2][:2], s[2][2:])])
