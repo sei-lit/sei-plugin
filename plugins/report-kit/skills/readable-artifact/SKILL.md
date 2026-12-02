@@ -117,6 +117,14 @@ Mimic から: 判定の文・数の比較の分け方・構成の図に順番を
   変わる所の色分けが要る図には使わない。
 - 画像は data: の URL で埋め込み、幅 1200px まで、1 枚を `external` の上限（limits.json の `data_uri_max`。base64 の長さ）までに縮める（figure-patterns の 8）。
 
+SVG の周りの余白（雛形と、検査が測る形は figure-patterns の 2）。この検査は、図の SVG（`<figure>` の中か `role="img"`）の無いページでは点に入れない。
+
+| ID | 対象 | 決まり |
+| --- | --- | --- |
+| `svg-space` | 図の SVG | 線の太さ・矢尻・文字を含む外形から viewBox の各辺まで 8 以上。矢印と途中の箱は 12 以上。折れ曲がる矢印は、最後の曲がり角から先端まで 24 以上で、矢尻の長さに 8 を足した長さ以上 |
+
+- 数と測り方は Mimic の SVG の決まり（`guideline/README.md` の「説明に図を添える判断」と `scripts/svg-layout.ts`）から取った。許諾文は `THIRD_PARTY_NOTICES.md`。
+
 コードを載せるとき（雛形は figure-patterns の 9）。この 3 つの検査は、コードの無いページでは点に入れない。
 
 | ID | 対象 | 決まり |

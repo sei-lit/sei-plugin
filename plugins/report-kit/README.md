@@ -46,4 +46,6 @@ description の条件により発動するほか、`/report-kit:readable-artifac
   図とコードの番号は、雛形の class（`num`・`d-num`・`d-numtext`）を持つ要素だけを数える。
   見出しの無いコードを 1 つずつ別の `<figure>` に入れた形も通る。`<code>` の無い `<pre>`（コマンドや出力）はコードとして数えない。
 - 図の箱に名前だけを書き、中身を書いていないことは検査しない。
+- SVG の余白（`svg-space`）は、直線と箱と文字だけを測る。曲線の path、tspan、translate 以外の transform、`marker-start`、矢尻を別の図形で描いた矢印は測らず、通す（figure-patterns の 2）。
+  文字の幅は見積もりなので、フォントによっては描画の幅とずれる。
 - 画像の上の番号（`image-number`）は、`num` の class を持つ要素を、同じ `<figure>` の表の中と外で比べる。枠の % が画像の部品に乗っているかは検査しない（描画を見て確かめる）。
