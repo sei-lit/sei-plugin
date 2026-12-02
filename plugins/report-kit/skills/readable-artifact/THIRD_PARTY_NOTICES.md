@@ -5,6 +5,8 @@
 - 出どころ: https://github.com/9uiLe/mimic （コミット `ca8aa3e`）
 - 取り込んだもの: `SKILL.md` の 1 の「図にする」判定の文、数の比較の表とグラフの分け方、構成の図に順番を読ませない決まり
   （`guideline/README.md` の「説明に図を添える判断」と `topics/development-diagrams.md` の要約）。
+- 取り込んだもの: `SKILL.md` の 3 と `limits.json` の `svg-space` の数（8・12・24・矢尻 + 8）と、`scripts/check_artifact.py` の
+  `check_svg_space` の測り方（`scripts/svg-layout.ts` を Python に移したもの。矢印と箱の距離、まとまりの枠の扱い、最後の直線）。
 
 ```
 MIT License

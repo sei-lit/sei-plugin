@@ -392,6 +392,71 @@ class ImageNumber(unittest.TestCase):
         self.assertIsNone(check(ok, "image-number")["ratio"])
 
 
+S = L["svg-space"]
+MARKER = ('<defs><marker id="m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" '
+          'orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z"/></marker></defs>')
+
+
+def svg(body, view="0 0 400 200"):
+    return page(f'<h2>節</h2><figure><div class="scroll"><svg viewBox="{view}" role="img">{MARKER}{body}</svg></div></figure>')
+
+
+def box(x, y, extra=""):
+    return f'<rect x="{x}" y="{y}" width="80" height="30" fill="none" stroke="var(--fg)" {extra}/>'
+
+
+def arrow(points):
+    return f'<polyline points="{points}" fill="none" stroke="var(--fg)" marker-end="url(#m)"/>'
+
+
+class SvgSpace(unittest.TestCase):
+    def test_outline_closer_than_the_limit_to_the_edge_fails(self):
+        e = S["edge_min"]
+        self.assertFalse(check(svg(f'<rect x="{e - 1}" y="20" width="50" height="20" fill="var(--fg)"/>'), "svg-space")["pass"])
+        self.assertTrue(check(svg(f'<rect x="{e}" y="20" width="50" height="20" fill="var(--fg)"/>'), "svg-space")["pass"])
+
+    def test_background_filling_the_whole_view_is_not_the_outline(self):
+        bg = '<rect x="0" y="0" width="400" height="200" fill="var(--bg)"/>'
+        self.assertTrue(check(svg(bg + box(20, 20)), "svg-space")["pass"])
+
+    def test_stroke_from_css_and_text_count_toward_the_outline(self):
+        e = S["edge_min"]
+        wide = THEME.replace(".scroll {", ".n { stroke: var(--fg); stroke-width: 4; } .scroll {")
+        ng = svg(f'<rect x="{e}" y="20" width="50" height="20" fill="none" class="n"/>').replace(THEME, wide)
+        self.assertFalse(check(ng, "svg-space")["pass"])
+        text = f'<text x="{400 - e}" y="100" font-size="13" text-anchor="end">あいう</text>'
+        self.assertTrue(check(svg(text), "svg-space")["pass"])
+        self.assertFalse(check(svg(text.replace('text-anchor="end"', 'text-anchor="middle"')), "svg-space")["pass"])
+
+    def test_arrow_passing_close_to_a_box_in_between_fails(self):
+        g = S["node_gap_min"]
+        ends = box(20, 20) + box(20, 150) + arrow("60,50 60,148")
+        self.assertFalse(check(svg(ends + box(61 + g - 1, 85)), "svg-space")["pass"])
+        self.assertTrue(check(svg(ends + box(61 + g, 85)), "svg-space")["pass"])
+
+    def test_bent_arrow_needs_a_long_final_straight_run(self):
+        r = S["final_run_min"]
+        ends = box(20, 20) + box(220, 150)
+        self.assertFalse(check(svg(ends + arrow(f"60,50 60,{148 - r + 4} 260,{148 - r + 4} 260,148")), "svg-space")["pass"])
+        self.assertTrue(check(svg(ends + arrow(f"60,50 60,{148 - r} 260,{148 - r} 260,148")), "svg-space")["pass"])
+
+    def test_arrow_may_cross_the_frame_of_a_group(self):
+        group = '<rect x="12" y="12" width="200" height="80" fill="none" stroke="var(--fg)" stroke-dasharray="6 4"/>'
+        self.assertTrue(check(svg(group + box(20, 20) + box(20, 150) + arrow("60,148 60,52")), "svg-space")["pass"])
+
+    def test_shapes_it_cannot_measure_are_left_out(self):
+        curve = '<path d="M0,0 C50,0 50,100 100,100" stroke="var(--fg)" fill="none"/>'
+        tspan = '<text x="0" y="10"><tspan>あ</tspan></text>'
+        turned = '<g transform="rotate(10)"><rect x="0" y="0" width="10" height="10" fill="var(--fg)"/></g>'
+        nested = '<svg x="0" y="0" viewBox="0 0 10 10"><rect width="10" height="10" fill="var(--fg)"/></svg>'
+        for body in (curve, tspan, turned, nested, '<path d="" stroke="var(--fg)"/>'):
+            self.assertIsNone(check(svg(body), "svg-space")["ratio"], body)
+
+    def test_svg_outside_a_figure_is_not_checked(self):
+        icon = page('<h2>節</h2><p><svg viewBox="0 0 16 16"><rect width="16" height="16" fill="var(--fg)"/></svg> 文。</p>')
+        self.assertIsNone(check(icon, "svg-space")["ratio"])
+
+
 class Publish(unittest.TestCase):
     def test_skeleton_tags_fail(self):
         ng = "<!DOCTYPE html><html><head>" + THEME + "</head><body>" + LEAD + "</body></html>"
