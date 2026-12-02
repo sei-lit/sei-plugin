@@ -1,0 +1,105 @@
+<title>問い合わせの受付</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* layout: 1 カラム。要点 → 受付の部品の図 → 分かっていないこと */
+:root {
+  --bg: #f5f6f8; --surface: #ffffff; --fg: #1d2430; --muted: #5d6878; --line: #d6dbe3;
+  --accent: #2459a6; --accent-soft: #e5edf9;
+  --chg: #b4521d; --chg-soft: #fbeadf;
+  --gone: #8a8f98;
+  --ok: #2b7a55; --ok-soft: #e2f2ea;
+  --font-text: "Noto Sans JP", "Hiragino Sans", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #14181f; --surface: #1b212b; --fg: #e5e9ef; --muted: #9ba6b5; --line: #303a47;
+    --accent: #84b1ef; --accent-soft: #1e2d44;
+    --chg: #f2a774; --chg-soft: #3b291c;
+    --gone: #7d8694;
+    --ok: #75cfa5; --ok-soft: #183128;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #14181f; --surface: #1b212b; --fg: #e5e9ef; --muted: #9ba6b5; --line: #303a47;
+  --accent: #84b1ef; --accent-soft: #1e2d44;
+  --chg: #f2a774; --chg-soft: #3b291c;
+  --gone: #7d8694;
+  --ok: #75cfa5; --ok-soft: #183128;
+  color-scheme: dark;
+}
+body {
+  background: var(--bg); color: var(--fg); font-family: var(--font-text); font-size: 15px; line-height: 1.7;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 24px 48px;
+}
+.page { max-width: 920px; margin-inline: auto; display: flex; flex-direction: column; gap: 28px; }
+h1 { font-size: 24px; margin: 0; line-height: 1.35; text-wrap: balance; }
+h2 { font-size: 18px; margin: 0; text-wrap: balance; }
+p { margin: 0; }
+section { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.meta { color: var(--muted); font-size: 13px; }
+.lead ul { margin: 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: 4px; font-size: 16px; }
+figure { margin: 0; display: flex; flex-direction: column; gap: 10px; min-width: 0;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+figcaption { color: var(--muted); font-size: 13px; }
+.scroll { overflow-x: auto; }
+.dep { display: block; width: 100%; height: auto; min-width: 576px; }
+.d-node { fill: var(--surface); stroke: var(--muted); stroke-width: 1.5; }
+.d-node.is-chg { fill: var(--chg-soft); stroke: var(--chg); }
+.d-node.is-gone { fill: none; stroke: var(--gone); stroke-dasharray: 5 4; }
+.d-edge { stroke: var(--muted); stroke-width: 1.5; fill: none; }
+.d-edge.is-chg { stroke: var(--chg); stroke-width: 2.5; }
+.d-head { fill: var(--muted); }
+.d-head.is-chg { fill: var(--chg); }
+.d-label { fill: var(--fg); font-size: 13px; font-family: var(--font-text); }
+.d-note { fill: var(--muted); font-size: 12px; font-family: var(--font-text); }
+.ba { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px 10px; }
+.ba-head { font-size: 12px; font-weight: 600; color: var(--muted); }
+</style>
+<div class="page">
+  <header class="lead">
+    <h1>問い合わせの受付を 1 つのキューに集める</h1>
+    <ul>
+      <li>フォームとメールの問い合わせを、同じキューに積む。</li>
+      <li>添付が大きいメールだけは、担当者の画面に直接渡す。</li>
+      <li>返信の履歴はキューから書き、担当者の画面では書かない。</li>
+    </ul>
+  </header>
+  <section>
+    <h2>受付の部品</h2>
+    <figure>
+      <div class="scroll">
+        <svg class="dep" viewBox="0 0 720 290" role="img" aria-label="フォームとメールの口がキューに渡し、キューが担当者の画面と履歴に渡す。添付が大きいメールは、キューの下を回って担当者の画面に直接渡す">
+          <defs>
+            <marker id="dep-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="d-head"/></marker>
+            <marker id="dep-a-chg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="d-head is-chg"/></marker>
+          </defs>
+          <rect x="20" y="20" width="240" height="40" rx="8" class="d-node"/>
+          <text x="140" y="45" text-anchor="middle" class="d-label">フォーム（Web から入力）</text>
+          <rect x="460" y="20" width="240" height="40" rx="8" class="d-node"/>
+          <text x="580" y="45" text-anchor="middle" class="d-label">メールの口（転送を受ける）</text>
+          <rect x="240" y="120" width="240" height="40" rx="8" class="d-node is-chg"/>
+          <text x="360" y="145" text-anchor="middle" class="d-label">キュー（届いた順に積む）</text>
+          <rect x="40" y="230" width="240" height="40" rx="8" class="d-node"/>
+          <text x="160" y="255" text-anchor="middle" class="d-label">担当者の画面（キューから取る）</text>
+          <rect x="440" y="230" width="240" height="40" rx="8" class="d-node"/>
+          <text x="560" y="255" text-anchor="middle" class="d-label">履歴（返信を残す）</text>
+          <line x1="140" y1="60" x2="300" y2="118" class="d-edge is-chg" marker-end="url(#dep-a-chg)"/>
+          <line x1="580" y1="60" x2="420" y2="118" class="d-edge is-chg" marker-end="url(#dep-a-chg)"/>
+          <line x1="330" y1="160" x2="200" y2="228" class="d-edge" marker-end="url(#dep-a)"/>
+          <line x1="390" y1="160" x2="520" y2="228" class="d-edge" marker-end="url(#dep-a)"/>
+          <!-- 層 0 の右の箱から、層 2 の左の箱へ。層 1 の箱の下を回り、最後の直線は 33 -->
+          <polyline points="640,60 640,195 120,195 120,228" class="d-edge" marker-end="url(#dep-a)"/>
+          <text x="536" y="189" class="d-note">添付が大きいとき</text>
+        </svg>
+      </div>
+      <figcaption>矢印は問い合わせを渡す向き。色の付いた所が、新しく入るキューと、キューへの 2 本。</figcaption>
+    </figure>
+  </section>
+  <section>
+    <h2>分かっていないこと</h2>
+    <p>添付が大きいとみなす境目は決めていない。</p>
+  </section>
+</div>

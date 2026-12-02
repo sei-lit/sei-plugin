@@ -19,11 +19,13 @@ Usage:
 """
 import argparse
 import json
+import math
 import os
 import re
 import shutil
 import sys
 import tempfile
+import unicodedata
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -617,6 +619,264 @@ def check_image_numbers(p, lim):
     return units
 
 
+# --- SVG の余白（数と測り方は Mimic の scripts/svg-layout.ts から。THIRD_PARTY_NOTICES.md） ----------
+
+NUMBER = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
+SVG_STYLE = ("fill", "stroke", "stroke-width", "font-size", "text-anchor", "dominant-baseline", "marker-end")
+NOT_PAINTED = {"defs", "marker", "symbol", "clippath", "mask", "pattern", "lineargradient", "radialgradient", "title", "desc"}
+SVG_SHAPES = {"rect", "circle", "ellipse", "line", "polyline", "polygon", "path", "text"}
+
+
+class Unmeasurable(Exception):
+    pass
+
+
+def _length(v):
+    m = re.fullmatch(rf"\s*({NUMBER})(px)?\s*", v or "")
+    if not m:
+        raise Unmeasurable(v)
+    return float(m.group(1))
+
+
+def _decls(text):
+    return {k: v.strip() for k, v in re.findall(r"([\w-]+)\s*:\s*([^;]+)", text) if k in SVG_STYLE}
+
+
+def _svg_rules(css):
+    """要素名とクラスだけの単純なセレクタ（.a.b、rect.a。子孫のセレクタは最後の部分）の宣言を、詳細度の順に並べる"""
+    rules = []
+    for i, (sel, decl) in enumerate(css_rules(css)):
+        props = _decls(decl)
+        for part in sel.split(",") if props else []:
+            m = re.fullmatch(r"([a-z]+)?((?:\.[\w-]+)*)", (part.split() or [""])[-1])
+            if m and (m.group(1) or m.group(2)):
+                classes = set(m.group(2).split(".")) - {""}
+                rules.append(((len(classes), bool(m.group(1)), i), m.group(1), classes, props))
+    return sorted(rules, key=lambda r: r[0])
+
+
+def _style(n, inherited, rules):
+    st = {**inherited, **{k: n.attrs[k] for k in SVG_STYLE if k in n.attrs}}
+    for _, tag, classes, props in rules:
+        if tag in (None, n.tag) and classes <= n.classes():
+            st.update(props)
+    return {**st, **_decls(n.attrs.get("style") or "")}
+
+
+def _path_runs(d):
+    if re.search(r"[^MLHVZmlhvz\d\s,.eE+-]", d):
+        raise Unmeasurable("曲線の path")
+    toks, runs, pos, cmd, i = re.findall(rf"{NUMBER}|[A-Za-z]", d), [], (0.0, 0.0), "M", 0
+    while i < len(toks):
+        if toks[i].isalpha():
+            cmd, i = toks[i], i + 1
+            if cmd in "Zz" and runs:
+                pos = runs[-1][0]
+                runs[-1].append(pos)
+            continue
+        rel, k = cmd.islower(), cmd.upper()
+        v = [float(t) for t in toks[i:i + (2 if k in "ML" else 1)]]
+        i += len(v)
+        pos = ((v[0] + pos[0] * rel, pos[1]) if k == "H" else (pos[0], v[0] + pos[1] * rel) if k == "V"
+               else (v[0] + pos[0] * rel, v[1] + pos[1] * rel))
+        if k == "M" or not runs:
+            runs.append([pos])
+            cmd = "l" if rel else "L"
+        else:
+            runs[-1].append(pos)
+    return runs
+
+
+def _runs(n, st):
+    a = lambda k: _length(n.attrs.get(k, "0"))
+    if n.tag == "rect":
+        return [[(a("x"), a("y")), (a("x") + a("width"), a("y") + a("height"))]]
+    if n.tag in ("circle", "ellipse"):
+        rx, ry = a("rx") or a("r"), a("ry") or a("r")
+        return [[(a("cx") - rx, a("cy") - ry), (a("cx") + rx, a("cy") + ry)]]
+    if n.tag == "line":
+        return [[(a("x1"), a("y1")), (a("x2"), a("y2"))]]
+    if n.tag in ("polyline", "polygon"):
+        v = [float(x) for x in re.findall(NUMBER, n.attrs.get("points", ""))]
+        return [list(zip(v[::2], v[1::2]))]
+    if n.tag == "path":
+        return _path_runs(n.attrs.get("d", ""))
+    if any(c.tag != "#text" for c in n.children):
+        raise Unmeasurable("tspan のある文字")
+    # 文字の幅は figure-patterns 2 の手順 3 と同じ見積もり（全角 1 字 = 1em、ほかは 13px で 8px）
+    size, label = _length(st.get("font-size", "16")), n.inner_text().strip()
+    w = size * sum(1 if unicodedata.east_asian_width(c) in "WF" else 8 / 13 for c in label)
+    left = a("x") - w * {"middle": 0.5, "end": 1}.get(st.get("text-anchor"), 0)
+    mid = st.get("dominant-baseline") in ("central", "middle")
+    return [[(left, a("y") - size * (0.58 if mid else 0.98)), (left + w, a("y") + size * (0.58 if mid else 0.24))]]
+
+
+def _box(pts, pad=0.0):
+    xs, ys = [x for x, _ in pts], [y for _, y in pts]
+    return (min(xs) - pad, min(ys) - pad, max(xs) + pad, max(ys) + pad)
+
+
+def _contains(b, o):
+    """箱 b が箱 o（点なら (x, y, x, y)）を含むか"""
+    return b[0] <= o[0] and b[1] <= o[1] and o[2] <= b[2] and o[3] <= b[3]
+
+
+def _box_gap(b, o):
+    return math.hypot(max(o[0] - b[2], b[0] - o[2], 0), max(o[1] - b[3], b[1] - o[3], 0))
+
+
+def _seg_gap(a, b, box):
+    """線分と箱の距離。線分が箱を通れば 0"""
+    lo, hi = 0.0, 1.0
+    for o, t, mn, mx in ((a[0], b[0], box[0], box[2]), (a[1], b[1], box[1], box[3])):
+        if o == t:
+            lo = lo if mn <= o <= mx else 2.0
+            continue
+        u, v = (mn - o) / (t - o), (mx - o) / (t - o)
+        lo, hi = max(lo, min(u, v)), min(hi, max(u, v))
+    if lo <= hi:
+        return 0.0
+    dx, dy = b[0] - a[0], b[1] - a[1]
+
+    def to_seg(p):
+        r = max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / ((dx * dx + dy * dy) or 1)))
+        return math.hypot(p[0] - a[0] - dx * r, p[1] - a[1] - dy * r)
+    corners = [(box[0], box[1]), (box[2], box[1]), (box[2], box[3]), (box[0], box[3])]
+    return min([_box_gap(box, (*a, *a)), _box_gap(box, (*b, *b))] + [to_seg(c) for c in corners])
+
+
+def _along_gap(a, b, box):
+    """箱の中を通る線と、平行な箱の辺の距離（Mimic と同じく、縦か横の線だけを測る）"""
+    if a[0] == b[0] and max(min(a[1], b[1]), box[1]) < min(max(a[1], b[1]), box[3]):
+        return min(abs(a[0] - box[0]), abs(a[0] - box[2]))
+    if a[1] == b[1] and max(min(a[0], b[0]), box[0]) < min(max(a[0], b[0]), box[2]):
+        return min(abs(a[1] - box[1]), abs(a[1] - box[3]))
+    return math.inf
+
+
+def _head(route, marker, sw):
+    """marker の矢尻の外形・先端・長さ。marker の viewBox の +x の向きを先端とみなす"""
+    at = lambda k, d: _length(marker.attrs.get(k, d))
+    mw, mh = at("markerwidth", "3"), at("markerheight", "3")
+    vb = [float(x) for x in re.findall(NUMBER, marker.attrs.get("viewbox", ""))] or [0, 0, mw, mh]
+    if len(vb) != 4 or not (vb[2] and vb[3]):
+        raise Unmeasurable("marker の大きさ")
+    s = min(mw / vb[2], mh / vb[3]) * (1 if marker.attrs.get("markerunits") == "userSpaceOnUse" else sw)
+    (x0, y0), (x1, y1) = route[-2], route[-1]
+    ln = math.hypot(x1 - x0, y1 - y0) or 1
+    c, si = (x1 - x0) / ln, (y1 - y0) / ln
+    rx, ry = at("refx", "0"), at("refy", "0")
+    pt = lambda u, v: (x1 + ((u - rx) * c - (v - ry) * si) * s, y1 + ((u - rx) * si + (v - ry) * c) * s)
+    corners = [pt(vb[0] + dx, vb[1] + dy) for dx in (0, vb[2]) for dy in (0, vb[3])]
+    return _box(corners), pt(vb[0] + vb[2], ry), vb[2] * s
+
+
+def _svg_shapes(svg, rules, markers):
+    """(tag, 点の並び, 外形, 線の太さの半分, 矢印なら (道筋, 矢尻の外形, 矢尻の長さ)) の並び。測れない要素は飛ばす"""
+    out = []
+
+    def visit(n, st, off):
+        if n.tag in NOT_PAINTED or n.tag == "#text" or (n.tag == "svg" and n is not svg):
+            return
+        tr = n.attrs.get("transform", "").strip()
+        m = re.fullmatch(rf"translate\(\s*({NUMBER})(?:[\s,]+({NUMBER}))?\s*\)", tr)
+        if tr and not m:
+            return
+        off = (off[0] + float(m.group(1)), off[1] + float(m.group(2) or 0)) if m else off
+        try:
+            st = _style(n, st, rules)
+            if n.tag not in SVG_SHAPES:
+                for ch in n.children if n.tag in ("svg", "g", "a") else []:
+                    visit(ch, st, off)
+                return
+            stroked = st.get("stroke", "none") != "none"
+            sw = _length(st.get("stroke-width", "1")) if stroked else 0.0
+            if not sw and (st.get("fill", "black") in ("none", "transparent") or n.tag == "line"):
+                return
+            runs = [[(x + off[0], y + off[1]) for x, y in r] for r in _runs(n, st) if r]
+            if not runs:
+                return
+            boxes, arrow = [_box(r, sw / 2) for r in runs], None
+            ref = re.fullmatch(r"\s*url\(\s*#([^)\s]+)\s*\)\s*", st.get("marker-end", ""))
+            if n.tag in ("line", "polyline", "path") and ref and ref.group(1) in markers and len(runs[-1]) >= 2:
+                head, tip, head_len = _head(runs[-1], markers[ref.group(1)], sw)
+                boxes.append(head)
+                arrow = (runs[-1][:-1] + [tip], head, head_len)
+        except Unmeasurable:
+            return
+        b = (min(x[0] for x in boxes), min(x[1] for x in boxes), max(x[2] for x in boxes), max(x[3] for x in boxes))
+        out.append((n.tag, runs, b, sw / 2, arrow))
+    visit(svg, {}, (0.0, 0.0))
+    return out
+
+
+def _measured_svgs(p):
+    """図の SVG（figure の中か role="img"）で、viewBox のあるもの"""
+    for n in p.nodes:
+        figure = n.attrs.get("role") == "img" or any(a.tag == "figure" or a.attrs.get("role") == "img" for a in n.ancestors())
+        vb = [float(x) for x in re.findall(NUMBER, n.attrs.get("viewbox", ""))]
+        if n.tag == "svg" and figure and len(vb) == 4 and not any(a.tag == "svg" for a in n.ancestors()):
+            yield n, (vb[0], vb[1], vb[0] + vb[2], vb[1] + vb[3])
+
+
+def check_svg_space(p, lim):
+    """図の SVG の外形と viewBox の端の距離、矢印と途中の箱の距離、折れ曲がる矢印の最後の直線の長さ"""
+    rules = _svg_rules(p.css)
+    markers = {n.attrs["id"]: n for n in p.nodes if n.tag == "marker" and n.attrs.get("id")}
+    units = []
+    for svg, view in _measured_svgs(p):
+        shapes = _svg_shapes(svg, rules, markers)
+        if shapes and shapes[0][0] == "rect" and not shapes[0][3] and _contains(shapes[0][2], view):
+            shapes = shapes[1:]  # viewBox いっぱいに敷いた背景は、外形に入れると必ず落ちる
+        if not shapes:
+            continue
+        outer = _box([c for s in shapes for c in (s[2][:2], s[2][2:])])
+        sides = {"左": outer[0] - view[0], "上": outer[1] - view[1], "右": view[2] - outer[2], "下": view[3] - outer[3]}
+        bad = [f"{k} {v:.1f}" for k, v in sides.items() if v < lim["edge_min"]]
+        name = short(svg.attrs.get("aria-label") or "", 20)
+        units.append((not bad, f"SVG「{name}」の外形から viewBox の端まで {'・'.join(bad)}（{lim['edge_min']} 以上）"))
+        nodes = [s[2] for s in shapes if s[3] and (s[0] in ("rect", "circle", "ellipse") or (s[0] == "polygon" and len(s[1][0]) >= 4))]
+        units += [_arrow_unit(*s[4], s[3], nodes, lim) for s in shapes if s[4]]
+    return units
+
+
+def _end_node(pt, nodes, reach):
+    """矢印の端がつながる箱（端から reach 以内で最も近い箱。同じ距離なら背の高い箱）"""
+    near = [(min(pt[0] - b[0], b[2] - pt[0], pt[1] - b[1], b[3] - pt[1]) if _contains(b, (*pt, *pt)) else _box_gap(b, (*pt, *pt)), b[1] - b[3], b)
+            for b in nodes]
+    near = [x for x in near if x[0] <= reach]
+    return min(near)[2] if near else None
+
+
+def _arrow_unit(route, head, head_len, half, nodes, lim):
+    gap_min = lim["node_gap_min"]
+    src, dst = _end_node(route[0], nodes, gap_min), _end_node(route[-1], nodes, gap_min)
+    segs = list(zip(route, route[1:]))
+    gap = math.inf
+    for box in nodes:
+        s_in, t_in = _contains(box, (*route[0], *route[0])), _contains(box, (*route[-1], *route[-1]))
+        # まとまりの枠（中に別の箱がある枠）を出入りする矢印は、枠の線をまたいでよい
+        if s_in != t_in and any(o != box and _contains(box, o) for o in nodes):
+            continue
+        by_src, by_dst = src is not None and _contains(src, box), dst is not None and _contains(dst, box)
+        for i, (a, b) in enumerate(segs):
+            if not ((by_src and i == 0) or (by_dst and i == len(segs) - 1)):
+                gap = min(gap, (_along_gap(a, b, box) if s_in and t_in else _seg_gap(a, b, box)) - half)
+        if not by_dst and not (s_in and t_in):
+            gap = min(gap, _box_gap(box, head))
+    at = f"先端 ({route[-1][0]:.0f}, {route[-1][1]:.0f}) の矢印"
+    if gap < gap_min:
+        return False, f"{at}と途中の箱が {gap:.1f}（{gap_min} 以上）"
+    if len(route) > 2:
+        (tx, ty), k = route[-1], len(route) - 2
+        while k > 0 and abs((route[k][0] - route[k - 1][0]) * (ty - route[k][1]) - (route[k][1] - route[k - 1][1]) * (tx - route[k][0])) < 0.01:
+            k -= 1
+        run, need = math.hypot(tx - route[k][0], ty - route[k][1]), max(lim["final_run_min"], head_len + lim["head_clearance"])
+        if run < need:
+            return False, f"{at}の最後の曲がり角から先端まで {run:.1f}（{need:.0f} 以上）"
+    return True, ""
+
+
 CHECKS = [
     ("lead", "readability", "先頭の要点", check_lead),
     ("section-prose", "readability", "節ごとの文の量", check_section_prose),
@@ -631,6 +891,7 @@ CHECKS = [
     ("code-color", "readability", "コードに色を付ける", check_code_color),
     ("code-number", "readability", "コードの番号と図の番号を揃える", check_code_numbers),
     ("image-number", "readability", "画像の上の番号と表の番号を揃える", check_image_numbers),
+    ("svg-space", "readability", "SVG の端と矢印の周りを空ける", check_svg_space),
     ("skeleton", "publish", "骨組み（title と style から始める）", check_skeleton),
     ("theme", "publish", "色の変数と 2 つのテーマ", check_theme),
     ("color-literal", "publish", ":root の外で色を直書きしない", check_color_literals),
@@ -638,7 +899,7 @@ CHECKS = [
     ("scroll-box", "publish", "スマホの幅で横にはみ出さない", check_scroll_boxes),
 ]
 # 対象（コード・番号付きの画像）が無いページでは点に入れない。ほかの検査も空なら外す形は、既存のケースの点が動くので採らない
-ONLY_WHEN_FOUND = {"code-block", "code-color", "code-number", "image-number"}
+ONLY_WHEN_FOUND = {"code-block", "code-color", "code-number", "image-number", "svg-space"}
 
 
 def load_limits(path=None):
