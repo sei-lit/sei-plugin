@@ -11,6 +11,7 @@
   "code-block": {},
   "code-color": {},
   "code-number": {},
+  "image-number": {},
   "scroll-box": {"svg_max_width": 400},
   "external": {"data_uri_max": 400000},
   "gap": {"boundary": 85}

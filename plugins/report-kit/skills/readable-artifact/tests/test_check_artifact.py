@@ -46,7 +46,9 @@ class PublicCases(unittest.TestCase):
         for d in sorted(x for x in CASES.iterdir() if (x / "case.json").is_file()):
             case = json.loads((d / "case.json").read_text(encoding="utf-8"))
             self.assertTrue(case["rules"], d.name)
-            self.assertEqual({p["label"] for p in case["pages"]}, {"bad", "good"}, d.name)
+            labels = {p["label"] for p in case["pages"]}
+            self.assertIn("good", labels, d.name)  # 良いと言われただけの評価は、bad のページを持たない
+            self.assertLessEqual(labels, {"bad", "good"}, d.name)
 
     def test_cases_have_no_gap_between_checker_and_human_verdict(self):
         out = check_artifact.score_cases([CASES], L)
@@ -57,7 +59,8 @@ class PublicCases(unittest.TestCase):
         for c in check_artifact.score_cases([CASES], L)["cases"]:
             scores = {p["label"]: p["scores"]["readability"] for p in c["pages"]}
             self.assertEqual(scores["good"], 100, c["id"])
-            self.assertLess(scores["bad"], scores["good"], c["id"])
+            if "bad" in scores:
+                self.assertLess(scores["bad"], scores["good"], c["id"])
 
 
 class SkillDocMatchesLimits(unittest.TestCase):
@@ -356,6 +359,37 @@ class Code(unittest.TestCase):
     def test_figure_numbers_without_numbered_code_are_not_checked(self):
         ok = page("<h2>節</h2>" + badges(1, 2) + card(None, "a()"))
         self.assertIsNone(check(ok, "code-number")["ratio"])
+
+
+def shot_row(marks, rows):
+    """1 行の figure: 画像の上の番号付きの枠と、同じ番号の表"""
+    return ('<figure><div class="shot"><img src="data:image/png;base64,AA" alt="画面">'
+            + "".join(f'<span class="mark"><span class="num">{n}</span></span>' for n in marks)
+            + '</div><div class="scroll"><table><tbody>'
+            + "".join(f'<tr><td><span class="num">{n}</span></td><td>部品 {n}</td></tr>' for n in rows)
+            + "</tbody></table></div></figure>")
+
+
+class ImageNumber(unittest.TestCase):
+    def test_same_numbers_on_image_and_table_pass(self):
+        ok = page("<h2>節</h2>" + shot_row([1, 2], [1, 2]))
+        self.assertTrue(check(ok, "image-number")["pass"])
+
+    def test_number_only_on_one_side_fails(self):
+        self.assertFalse(check(page("<h2>節</h2>" + shot_row([1, 2, 3], [1, 2])), "image-number")["pass"])
+        self.assertFalse(check(page("<h2>節</h2>" + shot_row([1], [1, 2])), "image-number")["pass"])
+
+    def test_one_part_marked_several_times_on_the_image_passes(self):
+        ok = page("<h2>節</h2>" + shot_row([1, 2, 2, 2], [1, 2]))
+        self.assertTrue(check(ok, "image-number")["pass"])
+
+    def test_numbers_are_compared_within_each_row(self):
+        ng = page("<h2>節</h2>" + shot_row([1, 2], [1]) + shot_row([1], [1, 2]))
+        self.assertFalse(check(ng, "image-number")["pass"])
+
+    def test_page_without_numbered_images_is_not_scored(self):
+        ok = page('<h2>節</h2><figure><img src="data:image/png;base64,AA" alt="画面"><figcaption>画面。</figcaption></figure>')
+        self.assertIsNone(check(ok, "image-number")["ratio"])
 
 
 class Publish(unittest.TestCase):

@@ -1,7 +1,7 @@
 # 図の雛形
 
 写して、部品の名前と座標だけを替えて使う。例の題材は「通知の配信を、夜間のバッチからキューに移す」。
-1〜8 の雛形は `tests/cases/labels-without-lines/after.html`、まとまりの枠と 9 は `tests/cases/code-without-blocks/after.html`（題材は「決済の処理をパッケージに切り出す」）に入っていて、`check_artifact.py` を通る。
+1〜8 の雛形は `tests/cases/labels-without-lines/after.html`、まとまりの枠と 9 は `tests/cases/code-without-blocks/after.html`（題材は「決済の処理をパッケージに切り出す」）、10 は `tests/cases/image-two-column/after.html`（題材は架空の設定画面）に入っていて、`check_artifact.py` を通る。
 
 目次:
 
@@ -14,6 +14,7 @@
 7. 確かさのラベルと、根拠の折りたたみ
 8. 画像を埋め込む
 9. 図と番号で対応させたコード
+10. 画像と説明の 2 カラム、画像の上の番号付きの枠
 
 ## 1. 共通の CSS
 
@@ -386,3 +387,93 @@ pre code { font-family: ui-monospace, "SF Mono", Menlo, monospace; white-space: 
 ```
 
 common の版に無い言語は、`languages/<言語>.min.js` を同じ版で足す。
+
+## 10. 画像と説明の 2 カラム、画像の上の番号付きの枠
+
+画面の画像を状態ごとに見せるときの形。決まり（検査の ID は SKILL.md の 3）:
+
+- 1 つの状態を 1 つの `<figure>`（1 行）にする。左に画像、右に項目名と値の表（状態・いつ・できる操作など）。状態の名前は `<b>` で太字にする。
+- 行はまとめて 1 つの `.shots` に入れ、細い線で区切る。右の表が説明を兼ねるので、行ごとの `<figcaption>` は無くてよい。
+- 画像の無い状態も行を残し、`.shot-empty`（破線の空の枠）に「画像なし」と理由を書く。
+- 部品の内訳は、別の行に同じ画像を置き、`.mark` の枠を重ねる。右に同じ番号の表を置き、番号の組を枠と表で同じにする（`image-number`）。
+- 枠は `left`・`top`・`width`・`height` を画像に対する % で書く。`position: relative` の `.shot` には余白も枠線も付けず、画像の大きさとぴったり同じにする（余白があると、% が画像からずれる）。
+- 枠の種類は、線の形（新規は実線、既存は破線、デザインシステムは点線）と色の両方で分ける。凡例は `.shots` の上に 1 行で置く。番号の丸は種類の色にする。
+- 画像は暗いテーマでも明るいままなので、画像の上の枠と番号は `--mark-…` の変数で描き、暗いテーマで定義し直さない。表と凡例の色は `--kind-…` にして、暗いテーマで明るくする。
+- 表は番号・部品・定義したファイル・種類の 4 つのセルにし、CSS の grid でファイルを部品の下の段に置く。1 つのセルにまとめると `cell` の上限を超えやすい。
+- 画像の枠の % は、画像を作った画面で要素の位置を測って決める（例: headless の Chrome で `getBoundingClientRect()` を画像の大きさで割る）。目で合わせない。
+- 画像は 8 の手順で縮め、data: の URL にする。同じ画像を 2 行で使うと、ページの大きさも 2 倍になる。
+
+```css
+:root {
+  --kind-new: #2459a6; --kind-old: #b4521d; --kind-ds: #4b5563;
+  --mark-new: #2459a6; --mark-old: #b4521d; --mark-ds: #4b5563; --mark-on: #ffffff;
+}
+/* 暗いテーマ（2 か所）: --kind-new: #84b1ef; --kind-old: #f2a774; --kind-ds: #b7c0cc; （--mark-… は定義し直さない） */
+.legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 13px; color: var(--muted); }
+.kind { font-size: 12px; padding: 0 7px; border-radius: 4px; border: 1.5px solid; white-space: nowrap; }
+.kind.is-new { color: var(--kind-new); border-style: solid; }
+.kind.is-old { color: var(--kind-old); border-style: dashed; }
+.kind.is-ds { color: var(--kind-ds); border-style: dotted; }
+.shots { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 0 16px; }
+.shots > figure { display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); gap: 12px 24px; align-items: start;
+  background: none; border: 0; border-radius: 0; padding: 16px 0; }
+.shots > figure + figure { border-top: 1px solid var(--line); }
+.shot-frame { border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+.shot { position: relative; }
+.shot img { display: block; width: 100%; height: auto; }
+.shot-empty { border: 1.5px dashed var(--line); border-radius: 8px; min-height: 120px; padding: 16px;
+  display: flex; align-items: center; justify-content: center; text-align: center; color: var(--muted); font-size: 13px; }
+.mark { position: absolute; box-sizing: border-box; border: 2px solid var(--mark-new); border-radius: 3px; }
+.mark.is-old { border: 2px dashed var(--mark-old); }
+.mark.is-ds { border: 2px dotted var(--mark-ds); }
+.num { width: 20px; height: 20px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+  font-size: 12px; font-weight: 600; background: var(--kind-new); color: var(--surface); }
+.num.is-old { background: var(--kind-old); }
+.num.is-ds { background: var(--kind-ds); }
+.mark .num { position: absolute; left: -11px; top: -11px; background: var(--mark-new); color: var(--mark-on); box-shadow: 0 0 0 2px var(--mark-on); }
+.mark.is-old .num { background: var(--mark-old); }
+.mark.is-ds .num { background: var(--mark-ds); }
+.kv, .parts { min-width: 0; }
+.kv th { width: 7em; color: var(--muted); font-weight: 400; white-space: nowrap; }
+.parts tr { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 2px 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.parts th, .parts td { padding: 0; border: 0; }
+.parts td.path { grid-column: 2 / 4; grid-row: 2; }
+.parts td.type { grid-column: 3; grid-row: 1; }
+.parts code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12.5px; overflow-wrap: anywhere; }
+@media (max-width: 640px) { .shots > figure { grid-template-columns: minmax(0, 1fr); } }
+```
+
+`.kv, .parts { min-width: 0; }` は、6 の `table` の `min-width` を打ち消す（残すと右の列の中で横に動き、種類の列が隠れる）。表は `.scroll` には入れる（`scroll-box`）。
+
+```html
+<p class="legend">部品の枠: <span class="kind is-new">新規</span><span class="kind is-old">既存</span><span class="kind is-ds">デザインシステム</span></p>
+<div class="shots">
+  <figure>
+    <div class="shot-empty">画像なし。読み込み中の場面は撮っていない</div>
+    <div class="scroll"><table class="kv"><tbody>
+      <tr><th scope="row">状態</th><td><b>読み込み中</b></td></tr>
+      <tr><th scope="row">いつ</th><td>画面を開いてから、設定が届くまで</td></tr>
+      <tr><th scope="row">できる操作</th><td>なし</td></tr>
+    </tbody></table></div>
+  </figure>
+  <figure>
+    <div class="shot-frame"><div class="shot">
+      <img src="data:image/jpeg;base64,…" alt="読み込みに失敗した画面の部品に、番号付きの枠を重ねたもの">
+      <span class="mark" style="left: 0%; top: 0%; width: 100%; height: 100%"><span class="num">1</span></span>
+      <span class="mark is-ds" style="left: 4.4%; top: 69.5%; width: 91.1%; height: 21%"><span class="num">2</span></span>
+    </div></div>
+    <div class="scroll"><table class="parts">
+      <thead><tr><th>番号</th><th>部品と、定義したファイル</th><th>種類</th></tr></thead>
+      <tbody>
+        <tr><td><span class="num">1</span></td><td><code>SettingsErrorContent</code></td>
+          <td class="path"><code>ui/settings/SettingsErrorContent.kt</code></td><td class="type"><span class="kind is-new">新規</span></td></tr>
+        <tr><td><span class="num is-ds">2</span></td><td><code>PrimaryButton</code></td>
+          <td class="path"><code>designsystem/button/Button.kt</code></td><td class="type"><span class="kind is-ds">デザインシステム</span></td></tr>
+      </tbody>
+    </table></div>
+  </figure>
+</div>
+```
+
+1 つの部品を画像の上で何か所も囲むとき（同じ部品が並ぶ行など）は、どの枠にも同じ番号を付け、表には 1 行だけ書く。
+2 つの枠の左上の角が重なるときは、内側の枠の番号を `right: -11px; left: auto;` で右上に移す。
