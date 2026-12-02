@@ -448,7 +448,8 @@ class SvgSpace(unittest.TestCase):
         curve = '<path d="M0,0 C50,0 50,100 100,100" stroke="var(--fg)" fill="none"/>'
         tspan = '<text x="0" y="10"><tspan>あ</tspan></text>'
         turned = '<g transform="rotate(10)"><rect x="0" y="0" width="10" height="10" fill="var(--fg)"/></g>'
-        for body in (curve, tspan, turned, '<path d="" stroke="var(--fg)"/>'):
+        nested = '<svg x="0" y="0" viewBox="0 0 10 10"><rect width="10" height="10" fill="var(--fg)"/></svg>'
+        for body in (curve, tspan, turned, nested, '<path d="" stroke="var(--fg)"/>'):
             self.assertIsNone(check(svg(body), "svg-space")["ratio"], body)
 
     def test_svg_outside_a_figure_is_not_checked(self):

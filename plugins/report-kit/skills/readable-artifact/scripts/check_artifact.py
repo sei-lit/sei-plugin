@@ -776,7 +776,7 @@ def _svg_shapes(svg, rules, markers):
     out = []
 
     def visit(n, st, off):
-        if n.tag in NOT_PAINTED or n.tag == "#text":
+        if n.tag in NOT_PAINTED or n.tag == "#text" or (n.tag == "svg" and n is not svg):
             return
         tr = n.attrs.get("transform", "").strip()
         m = re.fullmatch(rf"translate\(\s*({NUMBER})(?:[\s,]+({NUMBER}))?\s*\)", tr)

@@ -159,7 +159,7 @@ figcaption { color: var(--muted); font-size: 13px; }
 `svg-space` の検査が測るのは、図の SVG（`<figure>` の中か `role="img"`）で viewBox のあるものの、`rect`・`circle`・`ellipse`・`line`・`polyline`・`polygon`・
 直線だけの `path`（M・L・H・V・Z）・`tspan` の無い `text` と、`marker-end` の矢尻。線の太さと文字の大きさは、属性・`style` 属性・
 要素名とクラスだけのセレクタの CSS から読む。文字の幅は手順 3 と同じ見積もり（全角 1 字 = 文字の大きさ、ほかは 13px で 8px）。
-次の形は測らない（描画を見て確かめる）: 曲線の `path`、`tspan` のある文字、`translate` 以外の `transform` の下の要素、`use`・`image`・`foreignObject`、
+次の形は測らない（描画を見て確かめる）: 曲線の `path`、`tspan` のある文字、`translate` 以外の `transform` の下の要素、`use`・`image`・`foreignObject`・入れ子の `svg`、
 `marker-start` の矢尻、矢尻を別の `polygon` で描いた矢印、viewBox の無い SVG、`em` など px 以外の大きさ。
 矢印と箱の距離は、矢印の両端に 12 以内で接する箱をつなぐ 2 つの箱とみなし、まとまりの枠（中に別の箱がある枠）を出入りする矢印は、枠の線をまたいでよい。
 
