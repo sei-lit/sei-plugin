@@ -274,7 +274,9 @@ def main():
         print(json.dumps({"hookSpecificOutput": {
             "hookEventName": "PreToolUse",
             "permissionDecision": "deny",
-            "permissionDecisionReason": reason,
+            # 拒否は Bash のコマンド全体を止める。本文のファイルを書く処理と同じコマンドにしていると、
+            # ファイルが作られていないことに気づかずに次へ進むため、最初に書く
+            "permissionDecisionReason": "このコマンドは 1 つも実行していない（同じコマンドの中で書いたファイルも作られていない）。\n" + reason,
         }}, ensure_ascii=False))
 
 

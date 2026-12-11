@@ -111,6 +111,11 @@ class Hook(HookRunner):
         out = self.run_hook([FLOW, self.edit_code()], 'DEV_FLOW_FINAL_CHECK_SKIP="" gh pr create --fill')
         self.assertDenied(out, "理由が空")
 
+    def test_denial_says_that_nothing_in_the_command_ran(self):
+        command = "cat > /tmp/pr-body.md <<'EOF'\nbody\nEOF\ngh pr create --body-file /tmp/pr-body.md"
+        self.assertDenied(self.run_hook([FLOW, self.edit_code()], command),
+                          "このコマンドは 1 つも実行していない", "同じコマンドの中で書いたファイルも作られていない")
+
     # ---- 止めない場面
 
     def test_passes_session_that_did_not_open_dev_task_flow(self):
