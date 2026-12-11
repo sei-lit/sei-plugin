@@ -10,8 +10,6 @@ Stop hook にしなかった理由: ワーカーは裏の処理を待つたび�
 ターンの終わりのほとんどで止め、そのたびに self-review を当て直させることになる（記録に当てて数えた）。
 
 --dry-run を付けて直接実行すると、gh pr create の直前と同じ判定を、何も止めずに出す。
-同じコマンドにほかの hook も掛かっていると、Claude Code は拒否の理由を 1 つしか返さないことがあり、
-拒否を見てから直すと PR の作成を 1 つずつやり直すことになるため。
   python3 final_diff_check.py --dry-run [--transcript <記録のパス>]
 """
 import json
@@ -313,8 +311,6 @@ def main():
         print(json.dumps({"hookSpecificOutput": {
             "hookEventName": "PreToolUse",
             "permissionDecision": "deny",
-            # 拒否は Bash のコマンド全体を止める。本文のファイルを書く処理と同じコマンドにしていると、
-            # ファイルが作られていないことに気づかずに次へ進むため、最初に書く
             "permissionDecisionReason": "このコマンドは 1 つも実行していない（同じコマンドの中で書いたファイルも作られていない）。\n" + reason,
         }}, ensure_ascii=False))
 
