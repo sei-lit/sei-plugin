@@ -8,6 +8,11 @@ dev-task-flow を開いたセッションで、次のどれかのコマンドを
 
 Stop hook にしなかった理由: ワーカーは裏の処理を待つたびにターンを終えるので、Stop で判定すると
 ターンの終わりのほとんどで止め、そのたびに self-review を当て直させることになる（記録に当てて数えた）。
+
+--dry-run を付けて直接実行すると、gh pr create の直前と同じ判定を、何も止めずに出す。
+同じコマンドにほかの hook も掛かっていると、Claude Code は拒否の理由を 1 つしか返さないことがあり、
+拒否を見てから直すと PR の作成を 1 つずつやり直すことになるため。
+  python3 final_diff_check.py --dry-run [--transcript <記録のパス>]
 """
 import json
 import os
@@ -263,7 +268,41 @@ def decide(data):
     return text
 
 
+def find_transcript(args):
+    """dry-run で読む記録。--transcript で渡すか、Claude Code が Bash に渡すセッションの ID から探す"""
+    if "--transcript" in args:
+        i = args.index("--transcript") + 1
+        return Path(args[i]) if i < len(args) and Path(args[i]).is_file() else None
+    session = os.environ.get("CLAUDE_CODE_SESSION_ID")
+    if not session:
+        return None
+    config = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+    return next(iter(sorted((config / "projects").glob(f"*/{session}.jsonl"))), None)
+
+
+def dry_run(args):
+    """hook と同じ判定を出す。終了コードは 0 が止めない、1 が止める、2 が判定できない。
+    判定できないときに hook は通すが、dry-run では通るとは言わない。記録の探し方が hook と違い、通ると言うと誤るため"""
+    path = find_transcript(args)
+    if not path:
+        print("final_diff_check --dry-run: 記録が見つからないので判定できない。--transcript <記録のパス> で渡す", file=sys.stderr)
+        return 2
+    try:
+        reason = decide({"tool_name": "Bash", "tool_input": {"command": "gh pr create"},
+                         "transcript_path": str(path), "cwd": os.getcwd()})
+    except Exception as e:
+        print(f"final_diff_check --dry-run: 判定できなかった（{e!r}）", file=sys.stderr)
+        return 2
+    if reason:
+        print(reason)
+        return 1
+    print("dev-task-flow の最後の差分の確かめ: gh pr create・gh pr ready・worker_done を止めない")
+    return 0
+
+
 def main():
+    if "--dry-run" in sys.argv[1:]:
+        sys.exit(dry_run(sys.argv[1:]))
     # 判定できないとき（入力が読めない、記録が無い、git が固まった、想定しない形）は、作業を止めずに通す
     try:
         reason = decide(json.load(sys.stdin))
