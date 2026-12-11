@@ -26,10 +26,26 @@ dev-task-flow を開いたセッションで、PR の作成・ready・完了の�
 | 上の 3 つ以外のコマンド（`gh pr view`・`gh pr ready --undo`・worker_done 以外の `orca orchestration send`、`grep` やコミットメッセージの中に同じ文字列があるだけのもの）と、Bash 以外のツール | 止めない |
 | 判定できない（入力や記録が読めない、`python3` が無い、git が 5 秒で返らない） | 止めない |
 
+- 止めたときは、そのコマンドを 1 つも実行していない（同じコマンドの中で書いたファイルも作られていない）。拒否の文の最初にそう書く
 - self-review は、Skill ツールでの起動（`self-review`・`<プラグイン>:self-review`）、`/self-review`、`skills/self-review/SKILL.md` の Read を数える
 - 誤って止めたとき: コマンドの頭に `DEV_FLOW_FINAL_CHECK_SKIP="<理由>"` を付けて実行し直すと通る（理由が空なら通さない）
 - コードの変更として数えるのは、コードの拡張子のファイルへの Edit・Write と、書き込み先がコードのファイルの Bash（`sed -i`、`>`・`>>`・`tee`、python でパスを文字列か引数で渡して書き戻すもの）。作業しているリポジトリ（hook の cwd と、その git のルート）の外の絶対パス（PR の本文や補助のスクリプトを置く一時ディレクトリなど）は数えない。そのため、途中で別のリポジトリへ移って直した分も数えない
 - hook そのものを止めたいとき: settings の `env` に `"DEV_FLOW_FINAL_CHECK": "off"` を書く（全部のセッションで止まる）
+
+### PR を作る前に確かめる（dry-run）
+
+同じ `gh pr create` に別の hook（PR 前レビューや証跡の検査など）も掛かっていると、Claude Code は拒否の理由を
+1 つしか返さないことがある。拒否されてから直すと hook ごとに PR の作成をやり直すことになるので、作る前に確かめる。
+
+```
+python3 <プラグインのディレクトリ>/hooks/final_diff_check.py --dry-run [--transcript <記録のパス>]
+```
+
+- 実行したディレクトリについて、hook と同じ判定（self-review とスタック）を出す。何も止めない
+- 記録は、`--transcript` が無ければ、Claude Code が Bash に渡す `CLAUDE_CODE_SESSION_ID` から
+  `~/.claude/projects/*/<ID>.jsonl`（`CLAUDE_CONFIG_DIR` があればその下）を探す
+- 終了コード: 0 は止めない、1 は止める（理由と次にすることを出す）、2 は判定できない（記録が見つからないなど）。
+  hook は判定できないと通すが、dry-run の 2 は通るという意味ではない
 
 ### ほかのセッションへの影響
 

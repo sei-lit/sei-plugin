@@ -61,6 +61,16 @@ class HookRunner(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         return json.loads(r.stdout)["hookSpecificOutput"] if r.stdout.strip() else None
 
+    def dry_run(self, events, *args, cwd=None, env=None, transcript=None):
+        """PR を作る前に、hook と同じ判定を --dry-run で確かめる。記録の場所は引数か env で渡す"""
+        transcript = transcript or self.dir / "transcript.jsonl"
+        transcript.parent.mkdir(parents=True, exist_ok=True)
+        transcript.write_text("".join(json.dumps(e, ensure_ascii=False) + "\n" for e in events), encoding="utf-8")
+        # このテストを Claude Code の中で実行しても、実行中のセッションの記録を読まないようにする
+        inherited = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_CODE_SESSION_ID", "CLAUDE_CONFIG_DIR")}
+        return subprocess.run([sys.executable, "-I", str(HOOK), "--dry-run", *args], cwd=cwd or self.dir,
+                              capture_output=True, text=True, env={**inherited, **(env or {})})
+
     def assertDenied(self, out, *phrases):
         self.assertIsNotNone(out, "止めるはずが通した")
         self.assertEqual(out["permissionDecision"], "deny")
@@ -110,6 +120,11 @@ class Hook(HookRunner):
     def test_blocks_when_skip_reason_is_empty(self):
         out = self.run_hook([FLOW, self.edit_code()], 'DEV_FLOW_FINAL_CHECK_SKIP="" gh pr create --fill')
         self.assertDenied(out, "理由が空")
+
+    def test_denial_says_that_nothing_in_the_command_ran(self):
+        command = "cat > /tmp/pr-body.md <<'EOF'\nbody\nEOF\ngh pr create --body-file /tmp/pr-body.md"
+        self.assertDenied(self.run_hook([FLOW, self.edit_code()], command),
+                          "このコマンドは 1 つも実行していない", "同じコマンドの中で書いたファイルも作られていない")
 
     # ---- 止めない場面
 
@@ -214,6 +229,42 @@ class Hook(HookRunner):
         self.assertIsNotNone(self.run_hook([], "", raw=json.dumps(data)))
 
 
+class DryRun(HookRunner):
+    """gh pr create を実行する前に、hook が止めるものを一度に確かめる（--dry-run）"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_reports_what_the_hook_would_block(self):
+        r = self.dry_run([FLOW, self.edit_code()], "--transcript", str(self.dir / "transcript.jsonl"))
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertIn("self-review を当てていない", r.stdout)
+        self.assertNotIn("実行していない", r.stdout)
+
+    def test_passes_when_nothing_is_missing(self):
+        r = self.dry_run([FLOW, self.edit_code(), REVIEW], "--transcript", str(self.dir / "transcript.jsonl"))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("止めない", r.stdout)
+
+    def test_finds_the_transcript_from_the_session_id(self):
+        config = self.dir / "config"
+        r = self.dry_run([FLOW, self.edit_code()], transcript=config / "projects" / "-work-repo" / "s1.jsonl",
+                         env={"CLAUDE_CONFIG_DIR": str(config), "CLAUDE_CODE_SESSION_ID": "s1"})
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertIn("self-review を当てていない", r.stdout)
+
+    def test_cannot_decide_without_a_transcript(self):
+        r = self.dry_run([FLOW, self.edit_code()], transcript=self.dir / "elsewhere.jsonl",
+                         env={"CLAUDE_CONFIG_DIR": str(self.dir / "config"), "CLAUDE_CODE_SESSION_ID": "none"})
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("--transcript", r.stderr)
+        self.assertNotIn("止めない", r.stdout)
+
+
 class HooksJson(HookRunner):
     """hooks.json に書いたコマンド（python を起動する前にシェルで絞る）を、そのまま通しても同じ判定になる"""
 
@@ -286,6 +337,12 @@ class Stack(HookRunner):
         self.assertIsNotNone(out)
         self.assertIn("feature/search-pr1 が feature/search-pr2 に入っていない", out["permissionDecisionReason"])
         self.assertNotIn("self-review を当てていない", out["permissionDecisionReason"])
+
+    def test_dry_run_reports_the_stack_gap(self):
+        self.fix_lower_step()
+        r = self.dry_run([FLOW, self.edit_code(), REVIEW], "--transcript", str(self.dir / "transcript.jsonl"), cwd=self.repo)
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertIn("feature/search-pr1 が feature/search-pr2 に入っていない", r.stdout)
 
     def test_finds_repository_one_level_below_cwd(self):
         self.fix_lower_step()
