@@ -67,7 +67,6 @@ dev-task-flow はパスではなくスキル名で次のスキルを参照する
 | --- | --- |
 | goal-exploration（`cases.md` の回帰ケースを含む） | 個人スキル（このマーケットプレイスには未収録） |
 | self-review | 個人スキル（このマーケットプレイスには未収録） |
-| model-effort-guide | このマーケットプレイスの `model-strategy` プラグイン |
 | good-code-review | このマーケットプレイスの `book-skills` プラグイン |
 | pr-split | このマーケットプレイスの `pr-split` プラグイン |
 | orchestration（Orca） | Orca が配布するスキル |
