@@ -5,7 +5,7 @@
   },
   "metadata": {
     "description": "Original skills by sei-lit. Provider-agnostic: plain-Markdown skills usable from Claude Code, Codex, and other agents.",
-    "version": "0.8.6"
+    "version": "0.9.0"
   },
   "plugins": [
     {
@@ -51,20 +51,6 @@
       ]
     },
     {
-      "name": "model-strategy",
-      "source": "./plugins/model-strategy",
-      "description": "Choose a cost-effective main model, effort, and bounded delegation plan for Claude Code or Codex. model-effort-guide skill + references, route-policy audit script, and Haiku/Sonnet/Opus/Fable agent definitions. Ported from 9uiLe/plugins model-strategy 0.5.0 (MIT); hooks are not bundled.",
-      "version": "0.2.0",
-      "category": "productivity",
-      "tags": [
-        "model-selection",
-        "effort",
-        "cost-optimization",
-        "subagents",
-        "token-economy"
-      ]
-    },
-    {
       "name": "dev-flow",
       "source": "./plugins/dev-flow",
       "description": "Development task flow: dev-task-flow skill that runs an implementation task (feature, improvement, refactoring) from a short brief through sizing, goal exploration, delegation and design consultation, implementation, verification, self-review, PR, and final report. Delegates each step to its owning skill (goal-exploration, self-review, pr-split, etc.). Includes a Claude Code PreToolUse hook that, in sessions that opened dev-task-flow, blocks gh pr create / gh pr ready / worker_done until self-review covers the last code change and stacked branches include their lower steps.",
@@ -92,5 +78,8 @@
         "documentation"
       ]
     }
-  ]
+  ],
+  "renames": {
+    "model-strategy": null
+  }
 }
