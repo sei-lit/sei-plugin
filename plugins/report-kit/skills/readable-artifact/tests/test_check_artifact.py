@@ -63,12 +63,37 @@ class PublicCases(unittest.TestCase):
                 self.assertLess(scores["bad"], scores["good"], c["id"])
 
 
+class GuideAndMustFix(unittest.TestCase):
+    """文の量の検査は目安として出し、NG と終了コード 1 は必ず直す検査だけにする"""
+
+    def run_page(self, html):
+        f = Path(tempfile.mkdtemp()) / "page.html"
+        f.write_text(html, encoding="utf-8")
+        return subprocess.run([sys.executable, str(SCRIPT), str(f)], capture_output=True, text=True)
+
+    def test_page_over_the_prose_guide_is_not_an_error(self):
+        r = self.run_page(page("<h2>節</h2><p>" + "あ" * (L["page-prose"]["max_chars"] + 1) + "</p>"))
+        self.assertRegex(r.stdout, r"(?m)^目安 *read page-prose ")
+        self.assertNotRegex(r.stdout, r"(?m)^NG ")
+        self.assertEqual(r.returncode, 0)
+
+    def test_page_breaking_a_publish_rule_is_an_error(self):
+        r = self.run_page(page('<img src="https://example.com/a.png">'))
+        self.assertRegex(r.stdout, r"(?m)^NG +publ external ")
+        self.assertEqual(r.returncode, 1)
+
+    def test_skill_doc_names_the_same_must_fix_checks(self):
+        doc = (HERE.parent / "SKILL.md").read_text(encoding="utf-8")
+        named = re.search(r"publish の全項目と (.+?) は、`NG` が無くなるまで直す", doc).group(1)
+        self.assertEqual(set(re.findall(r"`([\w-]+)`", named)), check_artifact.MUST_FIX)
+
+
 class SkillDocMatchesLimits(unittest.TestCase):
-    """SKILL.md の上限の表の、上限の列の数が、limits.json の数と同じ"""
+    """SKILL.md の表の、目安か決まりの列の数が、limits.json の数と同じ"""
 
     def test_each_row_has_the_same_numbers_as_limits(self):
         doc = (HERE.parent / "SKILL.md").read_text(encoding="utf-8")
-        rows = dict(re.findall(r"^\| `([\w-]+)` \|[^|]*\|([^|]*)\|\s*$", doc, flags=re.M))  # 上限の列だけ
+        rows = dict(re.findall(r"^\| `([\w-]+)` \|[^|]*\|([^|]*)\|\s*$", doc, flags=re.M))  # 数の列だけ
         readability = [cid for cid, group, _, _ in check_artifact.CHECKS if group == "readability"]
         self.assertEqual(sorted(rows), sorted(readability))
         for cid, row in rows.items():
