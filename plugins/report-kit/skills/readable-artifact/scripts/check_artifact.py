@@ -9,13 +9,14 @@ Usage:
   1 つ目の形: 検査（決まり）ごとに、合格した単位（節・箇条書き・表のセルなど）の割合を出し、
   2 つの群（readability = 読みやすさ、publish = 公開の決まり）ごとに 0〜100 の点にする。
   検査の ID（lead、shape など）が決まりの ID で、limits.json の鍵と SKILL.md の表の ID と同じ。
-  1 つでも不合格の検査があれば終了コード 1 を返す。
+  必ず直す検査（publish の全項目と MUST_FIX）の不合格は NG と出して終了コード 1 を返す。
+  残りの不合格は「目安」と出すだけで、終了コードには入れない。
   2 つ目の形: 評価の記録（1 行 1 件の JSON。verdict・before・after・status）の status が open の行から、
   1 件 1 フォルダのケースを作り、その行の status を used にする。
   3 つ目の形: ケースのページをすべて採点し、人の評価と検査のずれを出す。ずれがあれば終了コード 1。
   --compare を付けると、前の出力に無かったずれがあるときだけ 1 を返す。
 
-数（上限と、ずれの境目）はすべて limits.json に置く。改善の手順は references/improving.md。
+数（目安と上限、ずれの境目）はすべて limits.json に置く。改善の手順は references/improving.md。
 """
 import argparse
 import json
@@ -278,8 +279,8 @@ def check_lead(p, lim):
     lead = p.sections[0]["nodes"]
     lis = [n for n in p.blocks(lead) if n.tag == "li"]
     others = [n for n in p.blocks(lead) if n.tag != "li"]
-    units = [(len(lis) <= lim["max_points"], f"要点が {len(lis)} 項目（{lim['max_points']} まで）"),
-             (len(others) <= lim["meta_max_lines"], f"要点の外の文が {len(others)} 個（{lim['meta_max_lines']} まで）")]
+    units = [(len(lis) <= lim["max_points"], f"要点が {len(lis)} 項目（目安 {lim['max_points']}）"),
+             (len(others) <= lim["meta_max_lines"], f"要点の外の文が {len(others)} 個（目安 {lim['meta_max_lines']}）")]
     units += [(chars(n.inner_text()) <= lim["point_max_chars"] and sentences(n.inner_text()) <= lim["point_max_sentences"],
                f"要点 {chars(n.inner_text())} 字・{sentences(n.inner_text())} 文: {short(n.inner_text())}") for n in lis]
     units += [(chars(n.inner_text()) <= lim["meta_max_chars"], f"先頭の文 {chars(n.inner_text())} 字: {short(n.inner_text())}") for n in others]
@@ -292,7 +293,7 @@ def check_section_prose(p, lim):
     units = []
     for s in p.sections[1:]:
         c = sum(chars(t.text) for t in p.prose_texts(s["nodes"]))
-        units.append((c <= lim["max_chars"], f"「{s['title']}」の文 {c} 字（{lim['max_chars']} まで）"))
+        units.append((c <= lim["max_chars"], f"「{s['title']}」の文 {c} 字（目安 {lim['max_chars']}）"))
     return units
 
 
@@ -306,7 +307,7 @@ def check_figure_first(p, lim):
             units.append((total <= lim["needs_figure_over"], f"「{s['title']}」は {total} 字の文だけで、図も表も無い"))
             continue
         before = sum(chars(t.text) for t in p.prose_texts(nodes[:figs[0]]))
-        units.append((before <= lim["before_figure_max"], f"「{s['title']}」は図・表の前に {before} 字ある（{lim['before_figure_max']} まで）"))
+        units.append((before <= lim["before_figure_max"], f"「{s['title']}」は図・表の前に {before} 字ある（目安 {lim['before_figure_max']}）"))
     return units
 
 
@@ -345,7 +346,7 @@ def check_cells(p, lim):
 def check_page_prose(p, lim):
     c = sum(chars(t.text) for t in p.prose_texts(p.nodes)) + sum(
         chars(n.inner_text()) for n in p.nodes if n.tag in ("td", "figcaption") and not in_details(n))
-    return [(c <= lim["max_chars"], f"折りたたみの外の文 {c} 字（{lim['max_chars']} まで。表のセルと図の説明を含む）")]
+    return [(c <= lim["max_chars"], f"折りたたみの外の文 {c} 字（目安 {lim['max_chars']}。表のセルと図の説明を含む）")]
 
 
 def _lcs(a, b):
@@ -900,6 +901,12 @@ CHECKS = [
 ]
 # 対象（コード・番号付きの画像）が無いページでは点に入れない。ほかの検査も空なら外す形は、既存のケースの点が動くので採らない
 ONLY_WHEN_FOUND = {"code-block", "code-color", "code-number", "image-number", "svg-space"}
+# publish のほかに必ず直す検査。文の量の検査まで NG にすると、NG を消すために前提や理由の文が削られるので入れない
+MUST_FIX = {"code-color", "code-number", "image-number", "svg-space"}
+
+
+def must_fix(check):
+    return check["group"] == "publish" or check["id"] in MUST_FIX
 
 
 def load_limits(path=None):
@@ -1041,7 +1048,7 @@ def print_cases(out, before=None):
             delta = old.get((c["id"], p["file"]))
             delta = "" if delta is None else f" ({s['readability'] - delta:+d})"
             print(f"  {p['file']:<12} {p['label']:<8} readability {s['readability']}{delta} / publish {s['publish']}"
-                  f"  NG: {', '.join(p['failed']) or 'なし'}")
+                  f"  不合格: {', '.join(p['failed']) or 'なし'}")
     print("ずれ:" + (" なし" if not out["gaps"] else ""))
     for g in out["gaps"]:
         print(f"  - {g['key']}  {g['detail']}")
@@ -1091,15 +1098,16 @@ def main():
         print(json.dumps(out, ensure_ascii=False, indent=1))
     else:
         print(f"readability {out['scores']['readability']} / publish {out['scores']['publish']}")
+        print("直すのは NG の行。目安の行は読み直す所で、前提や理由のために外れているならそのままでよい")
         for c in out["checks"]:
-            mark = "ok  " if c["pass"] else "NG  "
+            mark = "ok    " if c["pass"] else "NG    " if must_fix(c) else "目安  "
             r = "  - " if c["ratio"] is None else f"{c['ratio']:.2f}"
             print(f"{mark}{c['group'][:4]} {c['id']:<14} {r}  {c['label']}")
             for d in c["failed"][:6]:
                 print(f"        - {d}")
             if len(c["failed"]) > 6:
                 print(f"        - ほか {len(c['failed']) - 6} 件")
-    sys.exit(0 if all(c["pass"] for c in out["checks"]) else 1)
+    sys.exit(0 if all(c["pass"] for c in out["checks"] if must_fix(c)) else 1)
 
 
 if __name__ == "__main__":

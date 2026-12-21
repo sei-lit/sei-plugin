@@ -76,7 +76,7 @@ python3 -m unittest discover -s "$S/tests"
 
 ## 直すとき
 
-- 数だけを変える: limits.json の値と、SKILL.md の「文の量の上限」の表の同じ ID の行を変える。テストが両者の一致を確かめる。
+- 数だけを変える: limits.json の値と、SKILL.md の「文の量の目安」の表の同じ ID の行を変える。テストが両者の一致を確かめる。
   ほかの文書は数を書かずに表か limits.json を指しているので、直すのはこの 2 か所だけ。
 - 判定を変える: `check_artifact.py` の検査を直し、`tests/test_check_artifact.py` にその場合のテストを足す。
 - 検査の無い決まり（SKILL.md の文だけの決まり）を変えたときは、同じ依頼からページを作り直して前後を比べる。
