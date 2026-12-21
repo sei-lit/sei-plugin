@@ -212,6 +212,19 @@ class Readability(unittest.TestCase):
         ok = THEME + "<h1>題</h1>" + meta + "<ul>" + "<li>要点。</li>" * L["lead"]["max_points"] + "</ul>"
         self.assertTrue(check(ok, "lead")["pass"])
 
+    def test_lead_allows_a_topic_sentence_next_to_the_date_line(self):
+        topic = "<p>申請の控えを紙からデータに替えると、受付の待ち時間が短くなるか、控えの無くし物が減るかを、窓口 1 か所で 1 週間試した結果。</p>"
+        ok = THEME + "<h1>題</h1>" + topic + "<ul><li>要点。</li></ul><p>1 月 10 日時点。</p>"
+        self.assertTrue(check(ok, "lead")["pass"])
+
+    def test_lead_rejects_more_other_sentences_than_the_limit(self):
+        ng = THEME + "<h1>題</h1>" + "<p>1 月 10 日時点。</p>" * (L["lead"]["meta_max_lines"] + 1) + "<ul><li>要点。</li></ul>"
+        self.assertFalse(check(ng, "lead")["pass"])
+
+    def test_lead_rejects_another_sentence_over_the_limit(self):
+        ng = THEME + "<h1>題</h1><p>" + "あ" * (L["lead"]["meta_max_chars"] + 1) + "</p><ul><li>要点。</li></ul>"
+        self.assertFalse(check(ng, "lead")["pass"])
+
     def test_lead_rejects_more_points_than_the_limit(self):
         ng = THEME + "<h1>題</h1><ul>" + "<li>要点。</li>" * (L["lead"]["max_points"] + 1) + "</ul>"
         self.assertFalse(check(ng, "lead")["pass"])
