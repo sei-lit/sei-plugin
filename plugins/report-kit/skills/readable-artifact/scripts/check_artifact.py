@@ -1048,7 +1048,7 @@ def print_cases(out, before=None):
             delta = old.get((c["id"], p["file"]))
             delta = "" if delta is None else f" ({s['readability'] - delta:+d})"
             print(f"  {p['file']:<12} {p['label']:<8} readability {s['readability']}{delta} / publish {s['publish']}"
-                  f"  NG: {', '.join(p['failed']) or 'なし'}")
+                  f"  不合格: {', '.join(p['failed']) or 'なし'}")
     print("ずれ:" + (" なし" if not out["gaps"] else ""))
     for g in out["gaps"]:
         print(f"  - {g['key']}  {g['detail']}")
