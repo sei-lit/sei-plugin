@@ -83,12 +83,12 @@ case .failed: ContentUnavailableView("読み込めませんでした", systemIma
 シートの中から別のシートを開かない。シートの中で先へ進むときは、シートの中の `NavigationStack` で push する。
 確認には `confirmationDialog` を使う。
 
-### 状態を残す `[iOS 補足]`
+### 状態を残す `[補足]`
 
 選んだタブ・セグメント・フィルタは、画面を離れて戻っても残す(`@SceneStorage`、`@AppStorage`、ナビゲーションのパス)。
 ディープリンクで開く画面があるなら、その状態をパスから復元できるようにする。
 
-### 文字の大きさとセーフエリア `[iOS 補足]`
+### 文字の大きさとセーフエリア `[補足]`
 
 - 固定の `font(.system(size:))` より `.font(.body)` などのテキストスタイルを使い、Dynamic Type に追従させる。
 - 大きな文字で横に並ばなくなる場所は `ViewThatFits` や `@Environment(\.dynamicTypeSize)` で縦に組み替える。

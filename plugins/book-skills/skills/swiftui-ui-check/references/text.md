@@ -32,7 +32,7 @@ Section {
 Web のツールチップに当たるものは、iOS では次のどれかにする。
 
 - `Section` の `footer`(その節全体に関わる 1〜2 文)
-- `(i)` ボタン(`Image(systemName: "info.circle")`)から開く `.popover` または短いシート `[iOS 補足]`
+- `(i)` ボタン(`Image(systemName: "info.circle")`)から開く `.popover` または短いシート `[補足]`
 - ヘルプ画面への `NavigationLink`
 
 本文に段落を置かない。
