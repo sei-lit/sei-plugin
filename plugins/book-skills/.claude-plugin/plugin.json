@@ -1,12 +1,12 @@
 {
   "name": "book-skills",
-  "version": "0.3.0",
-  "description": "Skills distilled from books: actionable procedures extracted from technical books, rewritten as review/decision checklists with attribution. good-code-review (based on 'Good Code, Bad Code' by Tom Long), db-design-review (schema/migration/ORM review and DB performance, based on Mick's DB design guide 『達人に学ぶDB設計徹底指南書 第2版』), and security-check (defender-side checks for server-side code: SQL injection, XSS, command injection, path traversal/upload, sessions, authentication; built from the author's own Security-Handson exercises that accompany 『7日間でハッキングをはじめる本』 and TryHackMe).",
+  "version": "0.4.0",
+  "description": "Skills distilled from books: actionable procedures extracted from technical books, rewritten as review/decision checklists with attribution. good-code-review (based on 'Good Code, Bad Code' by Tom Long), db-design-review (schema/migration/ORM review and DB performance, based on Mick's DB design guide 『達人に学ぶDB設計徹底指南書 第2版』), security-check (defender-side checks for server-side code: SQL injection, XSS, command injection, path traversal/upload, sessions, authentication; built from the author's own Security-Handson exercises that accompany 『7日間でハッキングをはじめる本』 and TryHackMe), and swiftui-ui-check (checks and corrects AI-generated iOS/SwiftUI screens for copy, unnecessary UI, layout, behavior and consistency while keeping an intentional visual style such as a realistic look; adapted from grant (@gwevans6)'s list of his most repeated UI corrections across 4,000+ Claude Code sessions).",
   "author": {
     "name": "sei-lit"
   },
   "homepage": "https://github.com/sei-lit/sei-plugin/tree/main/plugins/book-skills",
   "repository": "https://github.com/sei-lit/sei-plugin",
   "license": "MIT",
-  "keywords": ["books", "code-quality", "code-review", "good-code-bad-code", "database", "schema-design", "db-performance", "security", "web-security", "secure-coding"]
+  "keywords": ["books", "code-quality", "code-review", "good-code-bad-code", "database", "schema-design", "db-performance", "security", "web-security", "secure-coding", "ios", "swiftui", "ui-review"]
 }

@@ -5,14 +5,14 @@
   },
   "metadata": {
     "description": "Original skills by sei-lit. Provider-agnostic: plain-Markdown skills usable from Claude Code, Codex, and other agents.",
-    "version": "0.10.0"
+    "version": "0.11.0"
   },
   "plugins": [
     {
       "name": "book-skills",
       "source": "./plugins/book-skills",
-      "description": "Skills distilled from books: actionable procedures extracted from technical books, rewritten as review/decision checklists with attribution. good-code-review (based on 'Good Code, Bad Code' by Tom Long), db-design-review (schema/migration/ORM review and DB performance, based on Mick's DB design guide 『達人に学ぶDB設計徹底指南書 第2版』), and security-check (defender-side checks for server-side code: SQL injection, XSS, command injection, path traversal/upload, sessions, authentication; built from the author's own Security-Handson exercises that accompany 『7日間でハッキングをはじめる本』 and TryHackMe).",
-      "version": "0.3.0",
+      "description": "Skills distilled from books: actionable procedures extracted from technical books, rewritten as review/decision checklists with attribution. good-code-review (based on 'Good Code, Bad Code' by Tom Long), db-design-review (schema/migration/ORM review and DB performance, based on Mick's DB design guide 『達人に学ぶDB設計徹底指南書 第2版』), security-check (defender-side checks for server-side code: SQL injection, XSS, command injection, path traversal/upload, sessions, authentication; built from the author's own Security-Handson exercises that accompany 『7日間でハッキングをはじめる本』 and TryHackMe), and swiftui-ui-check (checks and corrects AI-generated iOS/SwiftUI screens for copy, unnecessary UI, layout, behavior and consistency while keeping an intentional visual style such as a realistic look; adapted from grant (@gwevans6)'s list of his most repeated UI corrections across 4,000+ Claude Code sessions).",
+      "version": "0.4.0",
       "category": "development",
       "tags": [
         "books",
@@ -24,7 +24,10 @@
         "db-performance",
         "security",
         "web-security",
-        "secure-coding"
+        "secure-coding",
+        "ios",
+        "swiftui",
+        "ui-review"
       ]
     },
     {
