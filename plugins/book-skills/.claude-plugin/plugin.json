@@ -1,12 +1,12 @@
 {
   "name": "book-skills",
-  "version": "0.3.0",
-  "description": "Skills distilled from books: actionable procedures extracted from technical books, rewritten as review/decision checklists with attribution. good-code-review (based on 'Good Code, Bad Code' by Tom Long), db-design-review (schema/migration/ORM review and DB performance, based on Mick's DB design guide 『達人に学ぶDB設計徹底指南書 第2版』), and security-check (defender-side checks for server-side code: SQL injection, XSS, command injection, path traversal/upload, sessions, authentication; built from the author's own Security-Handson exercises that accompany 『7日間でハッキングをはじめる本』 and TryHackMe).",
+  "version": "0.4.0",
+  "description": "Skills distilled from books: actionable procedures extracted from technical books, rewritten as review/decision checklists with attribution. good-code-review (based on 'Good Code, Bad Code' by Tom Long), db-design-review (schema/migration/ORM review and DB performance, based on Mick's DB design guide 『達人に学ぶDB設計徹底指南書 第2版』), security-check (defender-side checks for server-side code: SQL injection, XSS, command injection, path traversal/upload, sessions, authentication; built from the author's own Security-Handson exercises that accompany 『7日間でハッキングをはじめる本』 and TryHackMe), and swiftui-ui-check (trims AI-generated iOS/SwiftUI screens: removes captions that restate a heading, number cards nobody acts on and decorative icons or gradients, keeps one focal point, and checks WCAG AA contrast of text on colored surfaces, while keeping a requested look such as a realistic one and an atmosphere tied to the app's purpose; adapted from a post by grant (@gwevans6) listing UI corrections repeated across 4,000+ Claude Code sessions).",
   "author": {
     "name": "sei-lit"
   },
   "homepage": "https://github.com/sei-lit/sei-plugin/tree/main/plugins/book-skills",
   "repository": "https://github.com/sei-lit/sei-plugin",
   "license": "MIT",
-  "keywords": ["books", "code-quality", "code-review", "good-code-bad-code", "database", "schema-design", "db-performance", "security", "web-security", "secure-coding"]
+  "keywords": ["books", "code-quality", "code-review", "good-code-bad-code", "database", "schema-design", "db-performance", "security", "web-security", "secure-coding", "ios", "swiftui", "ui-review"]
 }
