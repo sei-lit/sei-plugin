@@ -20,7 +20,8 @@ L = check_artifact.load_limits()
 SCRIPT = HERE.parent / "scripts" / "check_artifact.py"
 CASES = HERE / "cases"
 
-THEME = """<title>t</title><style>
+THEME = """<!DOCTYPE html>
+<title>t</title><style>
 :root { --bg: #fff; --fg: #111; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg: #111; --fg: #eee; color-scheme: dark; } }
 :root[data-theme="dark"] { --bg: #111; --fg: #eee; color-scheme: dark; }
@@ -496,9 +497,17 @@ class SvgSpace(unittest.TestCase):
 
 
 class Publish(unittest.TestCase):
-    def test_skeleton_tags_fail(self):
-        ng = "<!DOCTYPE html><html><head>" + THEME + "</head><body>" + LEAD + "</body></html>"
-        self.assertFalse(check(ng, "skeleton")["pass"])
+    def test_complete_document_starting_with_doctype_passes_skeleton(self):
+        ok = THEME.replace("<!DOCTYPE html>\n", '<!DOCTYPE html>\n<!-- 説明 -->\n<html lang="ja"><head><meta charset="utf-8">')
+        self.assertTrue(check(ok + "</head><body>" + LEAD + "</body></html>", "skeleton")["pass"])
+
+    def test_page_without_doctype_title_or_style_fails_skeleton(self):
+        no_title = THEME.replace("<title>t</title>", "")
+        for ng in [THEME.replace("<!DOCTYPE html>\n", "") + LEAD, no_title + LEAD,
+                   no_title + LEAD + '<svg viewBox="0 0 10 10"><title>図の名前</title></svg>',
+                   "<!DOCTYPE html><title>t</title>" + LEAD]:
+            with self.subTest(ng=ng[:40]):
+                self.assertFalse(check(ng, "skeleton")["pass"])
 
     def test_missing_dark_attribute_block_fails(self):
         ng = THEME.replace(':root[data-theme="dark"] { --bg: #111; --fg: #eee; color-scheme: dark; }', "") + LEAD
