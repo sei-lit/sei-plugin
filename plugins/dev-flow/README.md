@@ -18,17 +18,20 @@ dev-task-flow を開いたセッションで、PR の作成・ready・完了の�
 
 | 場面 | 判定 |
 | --- | --- |
-| `gh pr create`・`gh pr ready`・`orca orchestration send --type worker_done` の直前で、今のブランチの差分（既定のブランチ `origin/HEAD` から分かれた所から head まで）が、最後に self-review を当てた時点（まだ当てていなければ dev-task-flow を開いた時点）の差分と違う。コメントや空白だけの commit と、競合の解決で変わった差分も含む | 止める |
+| `gh pr create`・`gh pr ready`・`orca orchestration send --type worker_done` の直前で、PR の head のブランチの差分（既定のブランチ `origin/HEAD` から分かれた所から head まで）が、最後に self-review を当てた時点（まだ当てていなければ dev-task-flow を開いた時点）の差分と違う。コメントや空白だけの commit と、競合の解決で変わった差分も含む | 止める |
 | 同じ直前で、self-review を当てた時点にまだ無かったブランチ | 止める |
-| 同じ直前で、今のブランチを含むスタック（`feature/x-pr1`・`feature/x-pr2` や `stack/1`・`stack/2` のように末尾の番号だけが違うブランチ）の下の段が、隣の上の段に入っていない | 止める |
+| 同じ直前で、PR の head のブランチを含むスタック（`feature/x-pr1`・`feature/x-pr2` や `stack/1`・`stack/2` のように末尾の番号だけが違うブランチ）の下の段が、隣の上の段に入っていない | 止める |
 | dev-task-flow を開いていないセッション | 止めない |
 | self-review を当てた時点から差分が変わっていない。main の取り込みと main への rebase だけなら差分は変わらない。commit していない変更と、git の管理外のファイル（PR に入らない）は見ない | 止めない |
-| 上の 3 つ以外のコマンド（`gh pr view`・`gh pr ready --undo`・worker_done 以外の `orca orchestration send`、`grep` やコミットメッセージの中に同じ文字列があるだけのもの）と、Bash 以外のツール | 止めない |
-| 判定できない（入力や記録が読めない、`python3` が無い、cwd が git の repo でない、`origin/HEAD` が無い、git が 5 秒で返らない） | 止めない |
+| 上の 3 つ以外のコマンド（`gh pr view`・`gh pr ready --undo`・worker_done 以外の `orca orchestration send`、`grep` やコミットメッセージ、ヒアドキュメントの本文の中に同じ文字列があるだけのもの）と、Bash 以外のツール | 止めない |
+| 判定できない（入力や記録が読めない、`python3` が無い、対象のフォルダが git の repo でない、gh が PR の head を返さない、`origin/HEAD` が無い、git が 5 秒で返らない） | 止めない |
 
 - 止めたときは、そのコマンドを 1 つも実行していない（同じコマンドの中で書いたファイルも作られていない）。拒否の文の最初にそう書く
 - self-review は、Skill ツールでの起動（`self-review`・`<プラグイン>:self-review`）、`/self-review`、`skills/self-review/SKILL.md` の Read を数える
 - 誤って止めたとき: コマンドの頭に `DEV_FLOW_FINAL_CHECK_SKIP="<理由>"` を付けて実行し直すと通る（理由が空なら通さない）
+- 対象の repo と PR の head は、コマンドから決める。repo は前にある `cd` を当てたフォルダ（無ければ hook の cwd）。
+  head は、`gh pr create` なら `--head`（無ければ checkout しているブランチ）、`gh pr ready` なら `gh pr view [<番号>] [-R <repo>]` が返すもの、worker_done なら checkout しているブランチ
+- 対象のフォルダで実行するのは、git と gh の読み取り（`rev-parse`・`log -g`・`for-each-ref`・`merge-base`・`diff-tree`・`patch-id`・`gh pr view`）だけ。そのフォルダのスクリプトは実行しない
 - self-review を当てた時点のブランチの commit は、記録の時刻でブランチの reflog を引いて求める。差分は、行の位置を除いた `git patch-id --verbatim` で比べる。拒否の文には、その時点と今の commit を出す
 - hook そのものを止めたいとき: settings の `env` に `"DEV_FLOW_FINAL_CHECK": "off"` を書く（全部のセッションで止まる）
 

@@ -6,6 +6,7 @@ dev-task-flow を開いたセッションで、次のどれかのコマンドを
 止めるのは、PR の head の差分（既定のブランチ origin/HEAD から分かれた所から head まで）が、最後に self-review を
 当てた時点（まだ当てていなければ dev-task-flow を開いた時点）のそのブランチの差分と違うときと、そのブランチを含む
 スタック（名前の末尾の番号だけが違うブランチ）で、下の段が隣の上の段に入っていないとき。
+対象の repo とブランチは、コマンドの cd・--head・PR 番号・-R から決める。
 
 Stop hook にしなかった理由: ワーカーは裏の処理を待つたびにターンを終えるので、Stop で判定すると
 ターンの終わりのほとんどで止め、そのたびに self-review を当て直させることになる（記録に当てて数えた）。
@@ -18,6 +19,7 @@ import os
 import re
 import subprocess
 import sys
+from collections import namedtuple
 from datetime import datetime
 from pathlib import Path
 
@@ -27,29 +29,49 @@ OFF_ENV = "DEV_FLOW_FINAL_CHECK"
 # コマンドの位置（行頭か ; & | ( の後ろ、頭の VAR=value は飛ばす）にあるときだけ数える。
 # grep や echo の引数、コミットメッセージの中に同じ文字列があるだけでは止めない
 _CMD_START = r"(?:^|[;&|(\n])\s*(?P<env>(?:\w+=(?:\"[^\"]*\"|'[^']*'|\S*)\s+)*)"
-_PR_CREATE = re.compile(_CMD_START + r"gh\s+pr\s+create\b")
+_PR_CREATE = re.compile(_CMD_START + r"gh\s+pr\s+create\b(?P<rest>[^;&|\n]*)")
 _PR_READY = re.compile(_CMD_START + r"gh\s+pr\s+ready\b(?P<rest>[^;&|\n]*)")
 _WORKER_DONE = re.compile(_CMD_START + r"orca\s+orchestration\s+send\b(?P<rest>[^;&|\n]*)")
 _SKIP = re.compile(SKIP_ENV + r"=(?:\"(?P<dq>[^\"]*)\"|'(?P<sq>[^']*)'|(?P<bare>[^\s;&|]*))")
+_HEREDOC = re.compile(r"(?<!<)<<-?(?!<)\s*([\"']?)(\w+)\1")
+_CD = re.compile(r"(?:^|[;&|(\n])\s*cd\s+(\"[^\"]*\"|'[^']*'|[^\s;&|)]+)")
 
 _SLASH_COMMAND = re.compile(r"<command-name>/(?:[\w-]+:)?([\w-]+)</command-name>")
 _SKILL_FILE = re.compile(r"skills/([\w-]+)/SKILL\.md$")
 _STACK_BRANCH = re.compile(r"^(?P<base>.+?(?:pr|/|-|_))(?P<n>\d+)$")
 
 GIT_TIMEOUT_SEC = 5
+GH_TIMEOUT_SEC = 10
+
+# what はコマンドの名前、env は頭の VAR=value の並び、rest はコマンドの引数、before はそれより前に実行する部分
+Trigger = namedtuple("Trigger", "what env rest before")
+
+
+def without_heredoc_bodies(command):
+    """ヒアドキュメントの本文を除いたコマンド。PR の本文に書いた gh pr create は実行ではないため"""
+    kept, ends = [], []
+    for line in command.split("\n"):
+        if ends:
+            if line.strip() == ends[0]:
+                ends.pop(0)
+            continue
+        kept.append(line)
+        ends.extend(m.group(2) for m in _HEREDOC.finditer(line))
+    return "\n".join(kept)
 
 
 def trigger(command):
-    """止める判定をするコマンドなら (名前, コマンドの頭の VAR=value の並び) を返す。そうでなければ None"""
+    """止める判定をするコマンドなら Trigger を返す。そうでなければ None"""
+    command = without_heredoc_bodies(command)
     m = _PR_CREATE.search(command)
     if m:
-        return "gh pr create", m.group("env")
+        return Trigger("gh pr create", m.group("env"), m.group("rest"), command[:m.start()])
     m = _PR_READY.search(command)
     if m and "--undo" not in m.group("rest"):
-        return "gh pr ready", m.group("env")
+        return Trigger("gh pr ready", m.group("env"), m.group("rest"), command[:m.start()])
     m = _WORKER_DONE.search(command)
     if m and re.search(r"--type(?:=|\s+)[\"']?worker_done\b", m.group("rest")):
-        return "worker_done", m.group("env")
+        return Trigger("worker_done", m.group("env"), "", command[:m.start()])
     return None
 
 
@@ -115,7 +137,10 @@ def read_history(transcript_path):
 
 
 def _git(repo, *args):
-    return subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True, timeout=GIT_TIMEOUT_SEC)
+    # repo はコマンドの cd 先で、その設定の core.fsmonitor はそのフォルダのスクリプトになりうる。
+    # diff-tree が fsmonitor を動かすことがある（linked worktree で確かめた）ので、ここで切る
+    return subprocess.run(["git", "-c", "core.fsmonitor=false", *args], cwd=repo, capture_output=True, text=True,
+                          timeout=GIT_TIMEOUT_SEC)
 
 
 def _git_out(repo, *args):
@@ -124,13 +149,45 @@ def _git_out(repo, *args):
     return r.stdout.strip()
 
 
+def target_repo(before, cwd):
+    """引き金のコマンドを実行する場所。前にある cd を順に当てる"""
+    path = cwd
+    for m in _CD.finditer(before):
+        path = os.path.join(path, os.path.expanduser(m.group(1).strip("\"'")))
+    return os.path.normpath(path)
+
+
+def _option(tokens, *names):
+    for i, t in enumerate(tokens):
+        for name in names:
+            if t == name and i + 1 < len(tokens):
+                return tokens[i + 1].strip("\"'")
+            if t.startswith(name + "="):
+                return t[len(name) + 1:].strip("\"'")
+    return None
+
+
 def _ref(branch):
     return "HEAD" if branch == "HEAD" else f"refs/heads/{branch}"
 
 
-def current_head(repo):
-    """repo で checkout しているブランチ（detached なら HEAD）と、その commit"""
-    branch = _git_out(repo, "rev-parse", "--abbrev-ref", "HEAD")
+def _head_of_existing_pr(tokens, repo):
+    """gh pr ready の引数（PR の番号・URL・ブランチと -R）が指す PR の head を、gh pr view で読む"""
+    values = {i + 1 for i, t in enumerate(tokens) if t in ("-R", "--repo")}
+    selector = [t for i, t in enumerate(tokens) if not t.startswith("-") and i not in values][:1]
+    repo_option = _option(tokens, "-R", "--repo")
+    args = ["gh", "pr", "view", *selector, "--json", "headRefName,headRefOid", *(["-R", repo_option] if repo_option else [])]
+    pr = json.loads(subprocess.run(args, cwd=repo, capture_output=True, text=True, timeout=GH_TIMEOUT_SEC, check=True).stdout)
+    return pr["headRefName"], pr["headRefOid"]
+
+
+def pr_head(found, repo):
+    """PR の head の (ブランチ, commit)。gh pr ready は PR を gh に聞き、ほかは手元のブランチを読む"""
+    tokens = found.rest.split()
+    if found.what == "gh pr ready":
+        return _head_of_existing_pr(tokens, repo)
+    named = _option(tokens, "--head", "-H")
+    branch = named.split(":")[-1] if named else _git_out(repo, "rev-parse", "--abbrev-ref", "HEAD")
     return branch, _git_out(repo, "rev-parse", "--verify", _ref(branch))
 
 
@@ -225,8 +282,7 @@ def decide(data):
     found = trigger(str((data.get("tool_input") or {}).get("command", "")))
     if not found:
         return None
-    what, env_prefix = found
-    reason = skip_reason(env_prefix)
+    reason = skip_reason(found.env)
     if reason:
         return None
     path = data.get("transcript_path")
@@ -235,13 +291,13 @@ def decide(data):
     flow_at, review_at = read_history(path)
     if flow_at is None:
         return None
-    repo = data.get("cwd") or "."
-    branch, head = current_head(repo)
+    repo = target_repo(found.before, data.get("cwd") or ".")
+    branch, head = pr_head(found, repo)
     moved = head_moved(repo, branch, head, flow_at, review_at)
     gaps = stack_gaps(repo, branch)
     if not (moved or gaps):
         return None
-    text = deny_reason(what, repo, moved, gaps)
+    text = deny_reason(found.what, repo, moved, gaps)
     if reason == "":
         text += f"\n（{SKIP_ENV} の理由が空だったので通さなかった）"
     return text
