@@ -18,18 +18,18 @@ dev-task-flow を開いたセッションで、PR の作成・ready・完了の�
 
 | 場面 | 判定 |
 | --- | --- |
-| `gh pr create`・`gh pr ready`・`orca orchestration send --type worker_done` の直前で、最後にコードを変えたあとに self-review を当てていない | 止める |
+| `gh pr create`・`gh pr ready`・`orca orchestration send --type worker_done` の直前で、今のブランチの commit が、最後に self-review を当てた時点（まだ当てていなければ dev-task-flow を開いた時点）から変わった。コメントだけの commit、rebase、main の取り込みも含む | 止める |
+| 同じ直前で、self-review を当てた時点にまだ無かったブランチ | 止める |
 | 同じ直前で、今のブランチを含むスタック（`feature/x-pr1`・`feature/x-pr2` や `stack/1`・`stack/2` のように末尾の番号だけが違うブランチ）の下の段が、隣の上の段に入っていない | 止める |
 | dev-task-flow を開いていないセッション | 止めない |
-| コードを変えていない（文書・PR の本文の書き換え、作業しているリポジトリの外への書き込み、コミット、スクリプトの実行、コードのパスが出てくるだけのコマンド） | 止めない |
-| 最後のコードの変更のあとに self-review を当てた | 止めない |
+| self-review を当てた時点から commit が変わっていない。commit していない変更と、git の管理外のファイル（PR に入らない）は見ない | 止めない |
 | 上の 3 つ以外のコマンド（`gh pr view`・`gh pr ready --undo`・worker_done 以外の `orca orchestration send`、`grep` やコミットメッセージの中に同じ文字列があるだけのもの）と、Bash 以外のツール | 止めない |
-| 判定できない（入力や記録が読めない、`python3` が無い、git が 5 秒で返らない） | 止めない |
+| 判定できない（入力や記録が読めない、`python3` が無い、cwd が git の repo でない、git が 5 秒で返らない） | 止めない |
 
 - 止めたときは、そのコマンドを 1 つも実行していない（同じコマンドの中で書いたファイルも作られていない）。拒否の文の最初にそう書く
 - self-review は、Skill ツールでの起動（`self-review`・`<プラグイン>:self-review`）、`/self-review`、`skills/self-review/SKILL.md` の Read を数える
 - 誤って止めたとき: コマンドの頭に `DEV_FLOW_FINAL_CHECK_SKIP="<理由>"` を付けて実行し直すと通る（理由が空なら通さない）
-- コードの変更として数えるのは、コードの拡張子のファイルへの Edit・Write と、書き込み先がコードのファイルの Bash（`sed -i`、`>`・`>>`・`tee`、python でパスを文字列か引数で渡して書き戻すもの）。作業しているリポジトリ（hook の cwd と、その git のルート）の外の絶対パス（PR の本文や補助のスクリプトを置く一時ディレクトリなど）は数えない。そのため、途中で別のリポジトリへ移って直した分も数えない
+- self-review を当てた時点のブランチの commit は、記録の時刻でブランチの reflog を引いて求める。拒否の文には、その時点と今の commit を出す
 - hook そのものを止めたいとき: settings の `env` に `"DEV_FLOW_FINAL_CHECK": "off"` を書く（全部のセッションで止まる）
 
 ### PR を作る前に確かめる（dry-run）
@@ -56,7 +56,7 @@ python3 <プラグインのディレクトリ>/hooks/final_diff_check.py --dry-r
   該当するコマンドでは記録を頭から読む（50 MB の記録で約 0.5 秒）
 - dev-task-flow を開いたセッションでは、ほかのスキル（pr-creator など）から `gh pr create` を実行する場合も同じ判定で止める
 - 同じコマンドに別の PreToolUse hook（review-checklist など）があるときは、どれか 1 つが拒否すればコマンドは実行されない
-- サブエージェントに任せたコードの変更は、親のセッションの記録に Edit として残らないので数えない
+- サブエージェントが commit した変更も、ブランチの commit が変わるので数える
 
 ## 依存するスキル
 
