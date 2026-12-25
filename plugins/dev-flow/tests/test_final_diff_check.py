@@ -40,7 +40,7 @@ REVIEW = tool_use("Skill", at=REVIEW_AT, skill="self-review")
 
 
 class HookRunner(unittest.TestCase):
-    """feature/search を checkout した repo。self-review の前に 1 つ commit してある"""
+    """feature/search を checkout した repo。self-review の前に 1 つ commit してある。既定のブランチは origin/main"""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -51,6 +51,8 @@ class HookRunner(unittest.TestCase):
         self.git("config", "user.email", "t@example.com")
         self.git("config", "user.name", "t")
         self.commit("base", START)
+        self.git("update-ref", "refs/remotes/origin/main", "main")
+        self.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
         self.git("checkout", "-q", "-b", "feature/search")
         self.commit("search", BEFORE_REVIEW)
 
@@ -67,6 +69,13 @@ class HookRunner(unittest.TestCase):
         self.git("add", ".", at=at, cwd=cwd)
         self.git("commit", "-q", "-m", name, at=at, cwd=cwd)
         return self.git("rev-parse", "HEAD", cwd=cwd)
+
+    def advance_main(self, at, name="other", text=None):
+        """main に commit を足して origin/main に載せ、feature/search に戻る"""
+        self.git("checkout", "-q", "main", at=at)
+        self.commit(name, at, text=text)
+        self.git("update-ref", "refs/remotes/origin/main", "main", at=at)
+        self.git("checkout", "-q", "feature/search", at=at)
 
     def edit_code(self, root=None):
         return tool_use("Edit", file_path=str(Path(root or self.repo) / "search.swift"), old_string="a", new_string="b")
@@ -137,6 +146,21 @@ class Hook(HookRunner):
         self.commit("fix", AFTER_REVIEW)
         self.assertDenied(self.run_hook([FLOW, REVIEW], 'cd . && GH_PROMPT_DISABLED=1 gh pr create --fill'))
 
+    def test_blocks_own_commit_after_merging_main(self):
+        self.advance_main(AFTER_REVIEW)
+        self.git("merge", "-q", "--no-edit", "main", at=AFTER_REVIEW)
+        self.commit("fix", AFTER_REVIEW)
+        self.assertDenied(self.run_hook([FLOW, REVIEW], "gh pr ready"), "差分が違う")
+
+    def test_blocks_when_resolving_a_conflict_changed_the_own_diff(self):
+        self.advance_main(AFTER_REVIEW, name="search", text="let search = 2\n")
+        r = subprocess.run(["git", "merge", "-q", "--no-edit", "main"], cwd=self.repo, capture_output=True)
+        self.assertNotEqual(r.returncode, 0, "競合するはずが、そのまま取り込めた")
+        (self.repo / "search.swift").write_text("let search = 3\n")
+        self.git("add", ".", at=AFTER_REVIEW)
+        self.git("commit", "-q", "--no-edit", at=AFTER_REVIEW)
+        self.assertDenied(self.run_hook([FLOW, REVIEW], "gh pr ready"), "差分が違う")
+
     def test_blocks_branch_that_did_not_exist_at_self_review(self):
         self.git("checkout", "-q", "-b", "feature/late", "main", at=AFTER_REVIEW)
         self.assertDenied(self.run_hook([FLOW, REVIEW], "gh pr create --fill"), "まだ無かった")
@@ -174,6 +198,22 @@ class Hook(HookRunner):
 
     def test_passes_when_head_is_unchanged_since_self_review(self):
         self.assertIsNone(self.run_hook([FLOW, self.edit_code(), REVIEW], "gh pr create --fill"))
+
+    def test_passes_when_only_main_was_merged_after_self_review(self):
+        self.advance_main(AFTER_REVIEW)
+        self.git("merge", "-q", "--no-edit", "main", at=AFTER_REVIEW)
+        self.assertIsNone(self.run_hook([FLOW, REVIEW], "gh pr ready"))
+
+    def test_passes_when_only_rebased_onto_main_after_self_review(self):
+        self.advance_main(AFTER_REVIEW, name="base", text="// 先頭に足した行\nlet base = 1\n")
+        self.git("rebase", "-q", "main", at=AFTER_REVIEW)
+        self.assertIsNone(self.run_hook([FLOW, REVIEW], "gh pr ready"))
+
+    def test_passes_when_the_default_branch_is_unknown(self):
+        """origin/HEAD が無いと差分を比べられない。判定できないので通す"""
+        self.git("symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
+        self.commit("fix", AFTER_REVIEW)
+        self.assertIsNone(self.run_hook([FLOW, REVIEW], "gh pr create --fill"))
 
     def test_passes_when_head_is_unchanged_since_flow_opened(self):
         flow = tool_use("Skill", at=REVIEW_AT, skill="dev-flow:dev-task-flow")

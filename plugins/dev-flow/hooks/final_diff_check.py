@@ -3,9 +3,9 @@
 
 dev-task-flow を開いたセッションで、次のどれかのコマンドを実行する直前にだけ判定する。
   gh pr create / gh pr ready（--undo を除く）/ orca orchestration send --type worker_done
-止めるのは、PR の head が、最後に self-review を当てた時点（まだ当てていなければ dev-task-flow を開いた時点）の
-そのブランチの commit から変わったときと、そのブランチを含むスタック（名前の末尾の番号だけが違うブランチ）で、
-下の段が隣の上の段に入っていないとき。
+止めるのは、PR の head の差分（既定のブランチ origin/HEAD から分かれた所から head まで）が、最後に self-review を
+当てた時点（まだ当てていなければ dev-task-flow を開いた時点）のそのブランチの差分と違うときと、そのブランチを含む
+スタック（名前の末尾の番号だけが違うブランチ）で、下の段が隣の上の段に入っていないとき。
 
 Stop hook にしなかった理由: ワーカーは裏の処理を待つたびにターンを終えるので、Stop で判定すると
 ターンの終わりのほとんどで止め、そのたびに self-review を当て直させることになる（記録に当てて数えた）。
@@ -143,6 +143,24 @@ def commit_at(repo, branch, at):
     return None
 
 
+def own_change(repo, commit):
+    """commit の、既定のブランチから分かれた所からの差分を表す値。行の位置は含めない
+
+    commit が同じかで比べると、PR を Ready にする前の main の取り込みや rebase のたびに止まる。
+    -U0 にしたのは、main の変更が近くの行に入っただけで値が変わらないようにするため。--verbatim を外すと、
+    空白だけの commit を見逃す。git diff ではなく diff-tree にしたのは、対象の repo の設定にある外部の diff と
+    textconv を動かさないため。origin/HEAD が無いと例外になり、判定できないので通す。commit が同じかの比較に
+    戻すと、取り込みで止める誤検知も戻る
+    """
+    base = _git_out(repo, "merge-base", "refs/remotes/origin/HEAD", commit)
+    diff = _git(repo, "diff-tree", "-p", "-U0", "--binary", "--no-color", base, commit)
+    diff.check_returncode()
+    r = subprocess.run(["git", "patch-id", "--verbatim"], cwd=repo, input=diff.stdout, capture_output=True, text=True,
+                       timeout=GIT_TIMEOUT_SEC)
+    r.check_returncode()
+    return r.stdout.split(" ", 1)[0]
+
+
 def stack_gaps(repo, branch):
     """branch を含むスタックで、下の段が隣の上の段に入っていない (下の段, 上の段) の組を返す。
 
@@ -185,14 +203,17 @@ def deny_reason(what, repo, moved, gaps):
 
 
 def head_moved(repo, branch, head, flow_at, review_at):
-    """PR の head が、self-review を当てた時点（まだなら dev-task-flow を開いた時点）から変わっていれば、その説明"""
+    """PR の head の差分が、self-review を当てた時点（まだなら dev-task-flow を開いた時点）の差分と違えば、その説明"""
     since = review_at if review_at is not None else flow_at
     then = commit_at(repo, branch, since)
-    if then == head:
+    if then is not None and (then == head or own_change(repo, then) == own_change(repo, head)):
         return None
     when = "self-review を当てた" if review_at is not None else "self-review をまだ当てていない。dev-task-flow を開いた"
     stamp = datetime.fromtimestamp(since).astimezone().strftime("%m-%d %H:%M")
-    return f"{when}時点（{stamp}）の {branch} は {then[:7] if then else 'まだ無かった'}で、PR の head は {head[:7]}"
+    if then is None:
+        return f"{when}時点（{stamp}）に {branch} はまだ無かった。PR の head は {head[:7]}"
+    return (f"{when}時点（{stamp}）の {branch}（{then[:7]}）と PR の head（{head[:7]}）とで、"
+            "既定のブランチから分かれた後の差分が違う")
 
 
 def decide(data):
