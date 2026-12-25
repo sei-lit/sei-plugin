@@ -3,8 +3,9 @@
 
 dev-task-flow を開いたセッションで、次のどれかのコマンドを実行する直前にだけ判定する。
   gh pr create / gh pr ready（--undo を除く）/ orca orchestration send --type worker_done
-止めるのは、最後にコードを変えたあとに self-review を当てていないときと、今のブランチを含むスタック
-（名前の末尾の番号だけが違うブランチ）で、下の段が隣の上の段に入っていないとき。
+止めるのは、PR の head の差分（既定のブランチ origin/HEAD から分かれた所から head まで）が、最後に self-review を
+当てた時点（まだ当てていなければ dev-task-flow を開いた時点）のそのブランチの差分と違うときと、そのブランチを含む
+スタック（名前の末尾の番号だけが違うブランチ）で、下の段が隣の上の段に入っていないとき。
 
 Stop hook にしなかった理由: ワーカーは裏の処理を待つたびにターンを終えるので、Stop で判定すると
 ターンの終わりのほとんどで止め、そのたびに self-review を当て直させることになる（記録に当てて数えた）。
@@ -17,6 +18,7 @@ import os
 import re
 import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
 
 SKIP_ENV = "DEV_FLOW_FINAL_CHECK_SKIP"
@@ -30,20 +32,6 @@ _PR_READY = re.compile(_CMD_START + r"gh\s+pr\s+ready\b(?P<rest>[^;&|\n]*)")
 _WORKER_DONE = re.compile(_CMD_START + r"orca\s+orchestration\s+send\b(?P<rest>[^;&|\n]*)")
 _SKIP = re.compile(SKIP_ENV + r"=(?:\"(?P<dq>[^\"]*)\"|'(?P<sq>[^']*)'|(?P<bare>[^\s;&|]*))")
 
-# Edit・Write でコードとして数える拡張子。.md などの文書や PR の本文は数えない
-_CODE_FILE = re.compile(
-    r"\.(swift|kt|kts|java|scala|ts|tsx|js|jsx|mjs|cjs|vue|svelte|py|rb|go|rs|c|cc|cpp|h|hpp|m|mm|cs|php|dart|sh)$"
-    r"|Package\.swift$")
-# Bash での書き換えは、書き込みの先がコードのファイルのときだけ数える。コードのパスが出てくるだけの行
-# （`git diff -- A.swift > /tmp/d.txt` や、パスを含むコミットメッセージを printf で書いた行）は数えない。
-# .py と .sh を外したのは、`python3 x.py > out.txt` のようにスクリプトを実行しただけの行を書き換えと数えないため
-_BASH_CODE_PATH = re.compile(
-    r"[\w./-]+\.(?:swift|kt|kts|java|scala|ts|tsx|js|jsx|mjs|cjs|vue|svelte|rb|go|rs|c|cc|cpp|h|hpp|m|mm|cs|php|dart)\b"
-    r"|[\w./-]*Package\.swift")
-_BASH_REDIRECT_TARGET = re.compile(r"(?:>>?|\btee(?:\s+-a)?)\s*[\"']?([^\s\"';&|)]+)")
-_BASH_SCRIPT_WRITE = re.compile(r"open\([^)]*['\"][wa]['\"]|\.write\(|\.write_text\(")
-_PYTHON_CODE_ARG = re.compile(
-    r"python3?(?:\s+-\w+)*\s+-\s+(?:\S+\s+)*?([\w./-]+\.(?:swift|kt|kts|java|scala|ts|tsx|js|jsx|mjs|cjs|vue|svelte|rb|go|rs|c|cc|cpp|h|hpp|m|mm|cs|php|dart))\s*<<")
 _SLASH_COMMAND = re.compile(r"<command-name>/(?:[\w-]+:)?([\w-]+)</command-name>")
 _SKILL_FILE = re.compile(r"skills/([\w-]+)/SKILL\.md$")
 _STACK_BRANCH = re.compile(r"^(?P<base>.+?(?:pr|/|-|_))(?P<n>\d+)$")
@@ -84,38 +72,6 @@ def _skill_of(name, inp):
     return ""
 
 
-def _outside(path, roots):
-    """作業しているリポジトリの外の絶対パスか。PR の本文や補助のスクリプトを置く一時ディレクトリを数えないため。
-    /tmp などの場所の名前で外さないのは、リポジトリそのものが一時ディレクトリにあることがあるため（eval の作業場所など）"""
-    if not roots or not os.path.isabs(path):
-        return False
-    real = os.path.realpath(path)
-    return not any(real == r or real.startswith(r.rstrip("/") + "/") for r in roots)
-
-
-def _is_code_edit(name, inp, roots=()):
-    if name in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
-        path = str(inp.get("file_path") or inp.get("notebook_path") or "")
-        return bool(_CODE_FILE.search(path)) and not _outside(path, roots)
-    if name != "Bash":
-        return False
-    c = str(inp.get("command", ""))
-    code_paths = [m.group(0) for m in _BASH_CODE_PATH.finditer(c) if not _outside(m.group(0), roots)]
-    if not code_paths:
-        return False
-    if re.search(r"\bsed\s+(?:-\w+\s+)*-i", c):
-        return True
-    if any(_BASH_CODE_PATH.fullmatch(t) and not _outside(t, roots) for t in _BASH_REDIRECT_TARGET.findall(c)):
-        return True
-    # python の heredoc で、コードのファイルを読んで書き戻す形。パスが文字列の値か、スクリプトの引数のときだけ数える
-    # （文の中にファイル名が出てくる本文や、別のファイルを書く fixture の生成を数えないため）
-    if not _BASH_SCRIPT_WRITE.search(c):
-        return False
-    literal = any(_BASH_CODE_PATH.fullmatch(t) and not _outside(t, roots) for t in re.findall(r"[\"']([^\"'\s]+)[\"']", c))
-    argument = any(not _outside(t, roots) for t in _PYTHON_CODE_ARG.findall(c))
-    return literal or argument
-
-
 def _user_slash_commands(message):
     """利用者が打ったスラッシュコマンドの名前。ツールの結果に出た同じ文字列は数えない"""
     content = message.get("content")
@@ -128,101 +84,112 @@ def _user_slash_commands(message):
     return [m.group(1) for t in texts for m in _SLASH_COMMAND.finditer(t)]
 
 
-def read_history(transcript_path, roots=()):
-    """記録を頭から読み、(dev-task-flow を開いたか, 最後のコードの変更の位置, 最後の self-review の位置) を返す"""
-    flow, last_edit, last_review, i = False, -1, -1, 0
+def _skills_opened(d):
+    """記録の 1 行で開いたスキルの名前。利用者のスラッシュコマンドと、Skill ツール・SKILL.md の Read"""
+    message = d.get("message") if isinstance(d.get("message"), dict) else {}
+    if d.get("type") == "user":
+        return _user_slash_commands(message)
+    if d.get("type") != "assistant":
+        return []
+    return [_skill_of(x.get("name"), x.get("input") if isinstance(x.get("input"), dict) else {})
+            for x in message.get("content") or [] if isinstance(x, dict) and x.get("type") == "tool_use"]
+
+
+def read_history(transcript_path):
+    """記録を頭から読み、(dev-task-flow を最初に開いた時刻, 最後に self-review を当てた時刻) を UNIX 時刻で返す。
+    無ければ None"""
+    flow_at, review_at = None, None
     with open(transcript_path, encoding="utf-8") as f:
         for line in f:
             try:
                 d = json.loads(line)
-            except ValueError:
+                at = datetime.fromisoformat(d["timestamp"].replace("Z", "+00:00")).timestamp()
+            except (ValueError, TypeError, KeyError, AttributeError):
                 continue
-            if not isinstance(d, dict):
-                continue
-            message = d.get("message") if isinstance(d.get("message"), dict) else {}
-            if d.get("type") == "user":
-                for skill in _user_slash_commands(message):
-                    i += 1
-                    if skill == "dev-task-flow":
-                        flow = True
-                    if skill == "self-review":
-                        last_review = i
-                continue
-            if d.get("type") != "assistant":
-                continue
-            for x in message.get("content") or []:
-                if not isinstance(x, dict) or x.get("type") != "tool_use":
-                    continue
-                i += 1
-                name, inp = x.get("name"), x.get("input") if isinstance(x.get("input"), dict) else {}
-                skill = _skill_of(name, inp)
-                if skill == "dev-task-flow":
-                    flow = True
-                if skill == "self-review":
-                    last_review = i
-                if _is_code_edit(name, inp, roots):
-                    last_edit = i
-    return flow, last_edit, last_review
+            skills = _skills_opened(d)
+            if "dev-task-flow" in skills and flow_at is None:
+                flow_at = at
+            if "self-review" in skills:
+                review_at = at
+    return flow_at, review_at
 
 
 def _git(repo, *args):
     return subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True, timeout=GIT_TIMEOUT_SEC)
 
 
-def work_roots(cwd):
-    """コードの変更として数える場所。hook の cwd と、その git のルート"""
-    if not cwd or not os.path.isdir(cwd):
-        return []
-    roots = [os.path.realpath(cwd)]
-    top = _git(cwd, "rev-parse", "--show-toplevel")
-    if top.returncode == 0 and top.stdout.strip():
-        roots.append(os.path.realpath(top.stdout.strip()))
-    return roots
+def _git_out(repo, *args):
+    r = _git(repo, *args)
+    r.check_returncode()
+    return r.stdout.strip()
 
 
-def stack_gaps(cwd):
-    """今のブランチを含むスタックで、下の段が隣の上の段に入っていない組を返す。
+def _ref(branch):
+    return "HEAD" if branch == "HEAD" else f"refs/heads/{branch}"
+
+
+def current_head(repo):
+    """repo で checkout しているブランチ（detached なら HEAD）と、その commit"""
+    branch = _git_out(repo, "rev-parse", "--abbrev-ref", "HEAD")
+    return branch, _git_out(repo, "rev-parse", "--verify", _ref(branch))
+
+
+def commit_at(repo, branch, at):
+    """at の時点で branch が指していた commit。その時点にブランチがまだ無かったなら None"""
+    for row in _git_out(repo, "log", "-g", "--format=%H %gd", "--date=unix", _ref(branch)).splitlines():
+        oid, selector = row.split(" ", 1)
+        if int(selector[selector.rindex("{") + 1:-1]) <= at:
+            return oid
+    return None
+
+
+def own_change(repo, commit):
+    """commit の、既定のブランチから分かれた所からの差分を表す値。行の位置は含めない
+
+    commit が同じかで比べると、PR を Ready にする前の main の取り込みや rebase のたびに止まる。
+    -U0 にしたのは、main の変更が近くの行に入っただけで値が変わらないようにするため。--verbatim を外すと、
+    空白だけの commit を見逃す。git diff ではなく diff-tree にしたのは、対象の repo の設定にある外部の diff と
+    textconv を動かさないため。origin/HEAD が無いと例外になり、判定できないので通す。commit が同じかの比較に
+    戻すと、取り込みで止める誤検知も戻る
+    """
+    base = _git_out(repo, "merge-base", "refs/remotes/origin/HEAD", commit)
+    diff = _git(repo, "diff-tree", "-p", "-U0", "--binary", "--no-color", base, commit)
+    diff.check_returncode()
+    r = subprocess.run(["git", "patch-id", "--verbatim"], cwd=repo, input=diff.stdout, capture_output=True, text=True,
+                       timeout=GIT_TIMEOUT_SEC)
+    r.check_returncode()
+    return r.stdout.split(" ", 1)[0]
+
+
+def stack_gaps(repo, branch):
+    """branch を含むスタックで、下の段が隣の上の段に入っていない (下の段, 上の段) の組を返す。
 
     スタックは、名前の末尾の番号だけが違うローカルブランチ（feature/x-pr1, feature/x-pr2 や stack/1, stack/2）の連番の組。
-    今のブランチを含む組に限るのは、ほかの worktree のブランチ（別のワーカーのスタック）も for-each-ref に出るため。
+    branch を含む組に限るのは、ほかの worktree のブランチ（別のワーカーのスタック）も for-each-ref に出るため。
     upstream が消えた段（[gone]。マージして remote のブランチを消したもの）は、squash で包含が崩れるので見ない。
     """
-    repos = [Path(cwd)] + sorted(p.parent for p in Path(cwd).glob("*/.git"))
+    cm = _STACK_BRANCH.match(branch)
+    if not cm:
+        return []
+    steps = {}
+    for row in _git_out(repo, "for-each-ref", "--format=%(refname:short)\t%(upstream:track)", "refs/heads/").splitlines():
+        name, _, track = row.partition("\t")
+        m = _STACK_BRANCH.match(name)
+        if m and m.group("base") == cm.group("base"):
+            steps[int(m.group("n"))] = (name, "gone" in track)
     gaps = []
-    for repo in repos:
-        head = _git(repo, "rev-parse", "--abbrev-ref", "HEAD")
-        if head.returncode != 0:
+    for n in sorted(steps):
+        if n + 1 not in steps:
             continue
-        current = head.stdout.strip()
-        cm = _STACK_BRANCH.match(current)
-        if not cm:
-            continue
-        refs = _git(repo, "for-each-ref", "--format=%(refname:short)\t%(upstream:track)", "refs/heads/")
-        if refs.returncode != 0:
-            continue
-        steps = {}
-        for row in refs.stdout.splitlines():
-            branch, _, track = row.partition("\t")
-            m = _STACK_BRANCH.match(branch)
-            if m and m.group("base") == cm.group("base"):
-                steps[int(m.group("n"))] = (branch, "gone" in track)
-        for n in sorted(steps):
-            if n + 1 not in steps:
-                continue
-            (lower, lower_gone), (upper, _) = steps[n], steps[n + 1]
-            if lower_gone:
-                continue
-            if _git(repo, "merge-base", "--is-ancestor", lower, upper).returncode == 1:
-                gaps.append((str(repo), lower, upper))
+        (lower, lower_gone), (upper, _) = steps[n], steps[n + 1]
+        if not lower_gone and _git(repo, "merge-base", "--is-ancestor", lower, upper).returncode == 1:
+            gaps.append((lower, upper))
     return gaps
 
 
-def deny_reason(what, needs_review, gaps):
-    found = []
-    if needs_review:
-        found.append("最後にコードを変えたあとに self-review を当てていない")
-    for repo, lower, upper in gaps:
-        found.append(f"スタックの {lower} が {upper} に入っていない（{repo}）")
+def deny_reason(what, repo, moved, gaps):
+    found = [f"{moved}（{repo}）"] if moved else []
+    found += [f"スタックの {lower} が {upper} に入っていない（{repo}）" for lower, upper in gaps]
     return "\n".join([
         f"dev-task-flow の最後の差分の確かめ（{what} の前）: " + "。".join(found) + "。",
         "次にすること:",
@@ -235,14 +202,27 @@ def deny_reason(what, needs_review, gaps):
     ])
 
 
+def head_moved(repo, branch, head, flow_at, review_at):
+    """PR の head の差分が、self-review を当てた時点（まだなら dev-task-flow を開いた時点）の差分と違えば、その説明"""
+    since = review_at if review_at is not None else flow_at
+    then = commit_at(repo, branch, since)
+    if then is not None and (then == head or own_change(repo, then) == own_change(repo, head)):
+        return None
+    when = "self-review を当てた" if review_at is not None else "self-review をまだ当てていない。dev-task-flow を開いた"
+    stamp = datetime.fromtimestamp(since).astimezone().strftime("%m-%d %H:%M")
+    if then is None:
+        return f"{when}時点（{stamp}）に {branch} はまだ無かった。PR の head は {head[:7]}"
+    return (f"{when}時点（{stamp}）の {branch}（{then[:7]}）と PR の head（{head[:7]}）とで、"
+            "既定のブランチから分かれた後の差分が違う")
+
+
 def decide(data):
     """hook の入力から、止める理由を返す。止めないときは None"""
     if os.environ.get(OFF_ENV, "").lower() in ("0", "off", "false"):
         return None
     if data.get("tool_name") != "Bash":
         return None
-    command = str((data.get("tool_input") or {}).get("command", ""))
-    found = trigger(command)
+    found = trigger(str((data.get("tool_input") or {}).get("command", "")))
     if not found:
         return None
     what, env_prefix = found
@@ -252,15 +232,16 @@ def decide(data):
     path = data.get("transcript_path")
     if not path or not Path(path).is_file():
         return None
-    cwd = data.get("cwd") or "."
-    flow, last_edit, last_review = read_history(path, work_roots(cwd))
-    if not flow:
+    flow_at, review_at = read_history(path)
+    if flow_at is None:
         return None
-    needs_review = last_edit > last_review
-    gaps = stack_gaps(cwd)
-    if not (needs_review or gaps):
+    repo = data.get("cwd") or "."
+    branch, head = current_head(repo)
+    moved = head_moved(repo, branch, head, flow_at, review_at)
+    gaps = stack_gaps(repo, branch)
+    if not (moved or gaps):
         return None
-    text = deny_reason(what, needs_review, gaps)
+    text = deny_reason(what, repo, moved, gaps)
     if reason == "":
         text += f"\n（{SKIP_ENV} の理由が空だったので通さなかった）"
     return text
