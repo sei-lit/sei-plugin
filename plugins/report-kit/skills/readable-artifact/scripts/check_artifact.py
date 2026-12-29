@@ -80,14 +80,8 @@ class TreeBuilder(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.root = Node("#root")
         self.cur = self.root
-        self.raw_tags = []   # 文書に書かれた開始タグの名前（骨組みの検査に使う）
-        self.decls = []
-
-    def handle_decl(self, decl):
-        self.decls.append(decl)
 
     def handle_starttag(self, tag, attrs):
-        self.raw_tags.append(tag)
         closers = [t for t, by in AUTO_CLOSE.items() if tag in by]
         while self.cur.tag in closers:
             self.cur = self.cur.parent
@@ -97,7 +91,6 @@ class TreeBuilder(HTMLParser):
             self.cur = n
 
     def handle_startendtag(self, tag, attrs):
-        self.raw_tags.append(tag)
         self.cur.children.append(Node(tag, attrs, self.cur))
 
     def handle_endtag(self, tag):
@@ -406,14 +399,10 @@ def check_shape(p, lim):
 
 
 def check_skeleton(p, lim):
-    raw = set(p.b.raw_tags)
-    units = [(not p.b.decls, "<!DOCTYPE> を書いている（公開時に付く）")]
-    units += [(t not in raw, f"<{t}> を書いている（公開時に付く）") for t in ("html", "head", "body")]
-    head = p.html[:8192].lstrip()
-    head = re.sub(r"^(<!--.*?-->\s*)+", "", head, flags=re.S)
-    units.append((head.lower().startswith("<title"), "ファイルの先頭が <title> でない"))
-    units.append((any(n.tag == "style" for n in p.nodes), "<style> が無い"))
-    return units
+    head = re.sub(r"^(\s*<!--.*?-->)*\s*", "", p.html[:8192], flags=re.S)
+    return [(head.lower().startswith("<!doctype html>"), "ファイルが <!DOCTYPE html> で始まっていない"),
+            (any(n.tag == "title" and not any(a.tag == "svg" for a in n.ancestors()) for n in p.nodes), "<title> が無い"),
+            (any(n.tag == "style" for n in p.nodes), "<style> が無い")]
 
 
 def check_theme(p, lim):
@@ -893,7 +882,7 @@ CHECKS = [
     ("code-number", "readability", "コードの番号と図の番号を揃える", check_code_numbers),
     ("image-number", "readability", "画像の上の番号と表の番号を揃える", check_image_numbers),
     ("svg-space", "readability", "SVG の端と矢印の周りを空ける", check_svg_space),
-    ("skeleton", "publish", "骨組み（title と style から始める）", check_skeleton),
+    ("skeleton", "publish", "骨組み（<!DOCTYPE html> で始め、title と style を持つ）", check_skeleton),
     ("theme", "publish", "色の変数と 2 つのテーマ", check_theme),
     ("color-literal", "publish", ":root の外で色を直書きしない", check_color_literals),
     ("external", "publish", "外部の読み込み", check_external),
