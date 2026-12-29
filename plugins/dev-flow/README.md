@@ -32,7 +32,8 @@ dev-task-flow を開いたセッションで、PR の作成・ready・完了の�
 - 誤って止めたとき: コマンドの頭に `DEV_FLOW_FINAL_CHECK_SKIP="<理由>"` を付けて実行し直すと通る（理由が空なら通さない）
 - 対象の repo と PR の head は、コマンドから決める。repo は前にある `cd` を当てたフォルダ（無ければ hook の cwd）。
   head は、`gh pr create` なら `--head`（無ければ checkout しているブランチ）、`gh pr ready` なら `gh pr view [<番号>] [-R <repo>]` が返すもの、worker_done なら checkout しているブランチ
-- 対象のフォルダで実行するのは、git と gh の読み取り（`rev-parse`・`log -g`・`for-each-ref`・`merge-base`・`merge-tree`・`gh pr view`）だけ。そのフォルダのスクリプトは実行しない
+- 1 つのコマンドに引き金が 2 つ以上あるときは、最初の 1 つだけを判定する。`cd "$DIR"` や `gh pr ready "$PR"` のように変数で渡した先は読めないので、判定できずに通す
+- 対象のフォルダで実行するのは、git と gh の読み取り（`rev-parse`・`log -g`・`for-each-ref`・`merge-base`・`gh pr view`）だけ。そのフォルダのスクリプトは実行しない
 - self-review を当てた時点のブランチの commit は、記録の時刻でブランチの reflog を引いて求める。main の取り込みだけかは、その commit に main を `git merge-tree` で取り込んだ中身が今の head と同じかで見る。計算は一時 repo で行い、対象の repo には書かず、その設定の merge driver なども動かさない。拒否の文には、その時点と今の commit を出す
 - hook そのものを止めたいとき: settings の `env` に `"DEV_FLOW_FINAL_CHECK": "off"` を書く（全部のセッションで止まる）
 

@@ -198,6 +198,34 @@ class Hook(HookRunner):
             with self.subTest(command=command):
                 self.assertDenied(self.run_hook([FLOW, REVIEW], command), "feature/other")
 
+    def test_reads_head_option_wherever_the_shell_would(self):
+        self.add_worktree("feature/other")
+        self.commit("fix", AFTER_REVIEW, cwd=self.dir / "wt-other")
+        for command in ['gh pr create --title "t" \\\n  --body "b" \\\n  --head feature/other',
+                        "gh pr create --body \"$(cat <<'EOF'\n本文\nEOF\n)\" --head feature/other",
+                        'gh pr create --title "a; b & c" --body "1 行目\n2 行目" --head feature/other',
+                        'gh pr create --title "opt -H x" --head feature/other',
+                        "URL=$(gh pr create --fill --head feature/other)"]:
+            with self.subTest(command=command):
+                self.assertDenied(self.run_hook([FLOW, REVIEW], command), "feature/other")
+
+    def test_blocks_worker_done_whose_type_is_on_a_continued_line(self):
+        self.commit("fix", AFTER_REVIEW)
+        out = self.run_hook([FLOW, REVIEW], "orca orchestration send --from s \\\n  --type worker_done --body x")
+        self.assertDenied(out, "worker_done")
+
+    def test_ready_ignores_redirections(self):
+        log = self.fake_gh("feature/search", self.commit("fix", AFTER_REVIEW))
+        for command, view in [("gh pr ready 2>&1 | tail -3", "pr view --json"), ("gh pr ready 12 > /dev/null", "pr view 12 --json")]:
+            with self.subTest(command=command):
+                log.unlink(missing_ok=True)
+                self.assertDenied(self.run_hook([FLOW, REVIEW], command), "gh pr ready")
+                self.assertIn(view, log.read_text())
+
+    def test_blocks_trigger_after_a_shift_that_looks_like_a_heredoc(self):
+        self.commit("fix", AFTER_REVIEW)
+        self.assertDenied(self.run_hook([FLOW, REVIEW], "echo $((1<<2))\ngh pr create --fill"))
+
     def test_ready_by_number_judges_the_pr_head_that_gh_reports(self):
         other = self.add_worktree("feature/other")
         log = self.fake_gh("feature/other", self.commit("fix", AFTER_REVIEW, cwd=other))
@@ -312,8 +340,10 @@ class Hook(HookRunner):
 
     def test_gh_pr_create_inside_a_heredoc_body_is_not_run(self):
         self.commit("fix", AFTER_REVIEW)
-        command = "cat > /tmp/pr-body.md <<'EOF'\ngh pr create --draft で出した\nEOF"
-        self.assertIsNone(self.run_hook([FLOW, REVIEW, self.edit_code()], command))
+        for start, end in [("'EOF'", "EOF"), ("'END-BODY'", "END-BODY"), ('"PR BODY"', "PR BODY"), ("\\EOF", "EOF")]:
+            with self.subTest(start=start):
+                command = f"cat > /tmp/pr-body.md <<{start}\ngh pr create --draft で出した\n{end}"
+                self.assertIsNone(self.run_hook([FLOW, REVIEW, self.edit_code()], command))
 
     def test_runs_no_scripts_of_the_folder_it_cds_into(self):
         other = self.add_worktree("feature/other")

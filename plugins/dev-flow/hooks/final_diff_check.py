@@ -17,6 +17,7 @@ Stop hook にしなかった理由: ワーカーは裏の処理を待つたび�
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 from collections import namedtuple
@@ -30,12 +31,14 @@ OFF_ENV = "DEV_FLOW_FINAL_CHECK"
 # コマンドの位置（行頭か ; & | ( の後ろ、頭の VAR=value は飛ばす）にあるときだけ数える。
 # grep や echo の引数、コミットメッセージの中に同じ文字列があるだけでは止めない
 _CMD_START = r"(?:^|[;&|(\n])\s*(?P<env>(?:\w+=(?:\"[^\"]*\"|'[^']*'|\S*)\s+)*)"
-_PR_CREATE = re.compile(_CMD_START + r"gh\s+pr\s+create\b(?P<rest>[^;&|\n]*)")
-_PR_READY = re.compile(_CMD_START + r"gh\s+pr\s+ready\b(?P<rest>[^;&|\n]*)")
-_WORKER_DONE = re.compile(_CMD_START + r"orca\s+orchestration\s+send\b(?P<rest>[^;&|\n]*)")
+# コマンドの引数の終わりまで。引用符の中の ; & | と改行は引数の一部で、引用符の外の ) とリダイレクトで終わる
+_ARGS = r"\b(?P<args>(?:\"(?:\\.|[^\"\\])*\"|'[^']*'|\\.|(?!\d*[<>])[^;&|\n)\"'\\])*)"
+_PR_CREATE = re.compile(_CMD_START + r"gh\s+pr\s+create" + _ARGS)
+_PR_READY = re.compile(_CMD_START + r"gh\s+pr\s+ready" + _ARGS)
+_ORCA_SEND = re.compile(_CMD_START + r"orca\s+orchestration\s+send" + _ARGS)
 _GIT_COMMIT = re.compile(_CMD_START + r"git\s+(?:-[cC]\s+\S+\s+)*commit\b")
 _SKIP = re.compile(SKIP_ENV + r"=(?:\"(?P<dq>[^\"]*)\"|'(?P<sq>[^']*)'|(?P<bare>[^\s;&|]*))")
-_HEREDOC = re.compile(r"(?<!<)<<-?(?!<)\s*([\"']?)(\w+)\1")
+_HEREDOC = re.compile(r"(?<!<)<<-?(?!<)\s*(?:\"([^\"\n]+)\"|'([^'\n]+)'|\\?([A-Za-z_][\w.-]*))")
 _CD = re.compile(r"(?:^|[;&|(\n])\s*cd\s+(\"[^\"]*\"|'[^']*'|[^\s;&|)]+)")
 
 _SLASH_COMMAND = re.compile(r"<command-name>/(?:[\w-]+:)?([\w-]+)</command-name>")
@@ -45,8 +48,8 @@ _STACK_BRANCH = re.compile(r"^(?P<base>.+?(?:pr|/|-|_))(?P<n>\d+)$")
 GIT_TIMEOUT_SEC = 5
 GH_TIMEOUT_SEC = 10
 
-# what はコマンドの名前、env は頭の VAR=value の並び、rest はコマンドの引数、before はそれより前に実行する部分
-Trigger = namedtuple("Trigger", "what env rest before")
+# what はコマンドの名前、env は頭の VAR=value の並び、args はコマンドの引数の並び、before はそれより前に実行する部分
+Trigger = namedtuple("Trigger", "what env args before")
 
 
 def without_heredoc_bodies(command):
@@ -58,22 +61,32 @@ def without_heredoc_bodies(command):
                 ends.pop(0)
             continue
         kept.append(line)
-        ends.extend(m.group(2) for m in _HEREDOC.finditer(line))
+        ends.extend(m.group(m.lastindex) for m in _HEREDOC.finditer(line))
     return "\n".join(kept)
+
+
+def _option(args, *names):
+    for i, t in enumerate(args):
+        for name in names:
+            if t == name and i + 1 < len(args):
+                return args[i + 1]
+            if t.startswith(name + "="):
+                return t[len(name) + 1:]
+    return None
 
 
 def trigger(command):
     """止める判定をするコマンドなら Trigger を返す。そうでなければ None"""
-    command = without_heredoc_bodies(command)
+    command = without_heredoc_bodies(command).replace("\\\n", " ")
     m = _PR_CREATE.search(command)
     if m:
-        return Trigger("gh pr create", m.group("env"), m.group("rest"), command[:m.start()])
+        return Trigger("gh pr create", m.group("env"), shlex.split(m.group("args")), command[:m.start()])
     m = _PR_READY.search(command)
-    if m and "--undo" not in m.group("rest"):
-        return Trigger("gh pr ready", m.group("env"), m.group("rest"), command[:m.start()])
-    m = _WORKER_DONE.search(command)
-    if m and re.search(r"--type(?:=|\s+)[\"']?worker_done\b", m.group("rest")):
-        return Trigger("worker_done", m.group("env"), "", command[:m.start()])
+    if m and "--undo" not in shlex.split(m.group("args")):
+        return Trigger("gh pr ready", m.group("env"), shlex.split(m.group("args")), command[:m.start()])
+    m = _ORCA_SEND.search(command)
+    if m and _option(shlex.split(m.group("args")), "--type") == "worker_done":
+        return Trigger("worker_done", m.group("env"), [], command[:m.start()])
     return None
 
 
@@ -140,7 +153,7 @@ def read_history(transcript_path):
 
 def _git(repo, *args):
     # repo はコマンドの cd 先で、その設定の core.fsmonitor はそのフォルダのスクリプトになりうる。
-    # diff-tree が fsmonitor を動かすことがある（linked worktree で確かめた）ので、ここで切る
+    # 今の呼び出しはどれも動かさないが、作業ツリーを見るコマンドを足すと動くので、ここで切っておく
     return subprocess.run(["git", "-c", "core.fsmonitor=false", *args], cwd=repo, capture_output=True, text=True,
                           timeout=GIT_TIMEOUT_SEC)
 
@@ -159,36 +172,25 @@ def target_repo(before, cwd):
     return os.path.normpath(path)
 
 
-def _option(tokens, *names):
-    for i, t in enumerate(tokens):
-        for name in names:
-            if t == name and i + 1 < len(tokens):
-                return tokens[i + 1].strip("\"'")
-            if t.startswith(name + "="):
-                return t[len(name) + 1:].strip("\"'")
-    return None
-
-
 def _ref(branch):
     return "HEAD" if branch == "HEAD" else f"refs/heads/{branch}"
 
 
-def _head_of_existing_pr(tokens, repo):
+def _head_of_existing_pr(args, repo):
     """gh pr ready の引数（PR の番号・URL・ブランチと -R）が指す PR の head を、gh pr view で読む"""
-    values = {i + 1 for i, t in enumerate(tokens) if t in ("-R", "--repo")}
-    selector = [t for i, t in enumerate(tokens) if not t.startswith("-") and i not in values][:1]
-    repo_option = _option(tokens, "-R", "--repo")
-    args = ["gh", "pr", "view", *selector, "--json", "headRefName,headRefOid", *(["-R", repo_option] if repo_option else [])]
-    pr = json.loads(subprocess.run(args, cwd=repo, capture_output=True, text=True, timeout=GH_TIMEOUT_SEC, check=True).stdout)
+    values = {i + 1 for i, t in enumerate(args) if t in ("-R", "--repo")}
+    selector = [t for i, t in enumerate(args) if not t.startswith("-") and i not in values][:1]
+    repo_option = _option(args, "-R", "--repo")
+    view = ["gh", "pr", "view", *selector, "--json", "headRefName,headRefOid", *(["-R", repo_option] if repo_option else [])]
+    pr = json.loads(subprocess.run(view, cwd=repo, capture_output=True, text=True, timeout=GH_TIMEOUT_SEC, check=True).stdout)
     return pr["headRefName"], pr["headRefOid"]
 
 
 def pr_head(found, repo):
     """PR の head の (ブランチ, commit)。gh pr ready は PR を gh に聞き、ほかは手元のブランチを読む"""
-    tokens = found.rest.split()
     if found.what == "gh pr ready":
-        return _head_of_existing_pr(tokens, repo)
-    named = _option(tokens, "--head", "-H")
+        return _head_of_existing_pr(found.args, repo)
+    named = _option(found.args, "--head", "-H")
     branch = named.split(":")[-1] if named else _git_out(repo, "rev-parse", "--abbrev-ref", "HEAD")
     return branch, _git_out(repo, "rev-parse", "--verify", _ref(branch))
 
