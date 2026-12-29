@@ -52,6 +52,7 @@ class HookRunner(unittest.TestCase):
         self.git("init", "-q", "-b", "main")
         self.git("config", "user.email", "t@example.com")
         self.git("config", "user.name", "t")
+        self.git("config", "commit.gpgsign", "false")
         self.commit("base", START)
         self.git("update-ref", "refs/remotes/origin/main", "main")
         self.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
@@ -203,6 +204,21 @@ class Hook(HookRunner):
         self.assertDenied(self.run_hook([FLOW, REVIEW], "gh pr ready 12 -R octo/app"), "feature/other")
         self.assertIn("pr view 12 --json headRefName,headRefOid -R octo/app", log.read_text())
 
+    def test_blocks_when_the_same_command_commits_before_the_trigger(self):
+        """hook が動く時点では、まだ commit されていない"""
+        (self.repo / "search.swift").write_text("let search = 2\n")
+        for commit in ["git add -A && git commit -q -m fix", f"git -C {self.repo} -c a.b=c commit -am fix"]:
+            with self.subTest(commit=commit):
+                self.assertDenied(self.run_hook([FLOW, REVIEW], f"{commit} && gh pr create --fill"), "同じコマンドの中で")
+
+    def test_blocks_when_an_own_line_was_moved_after_self_review(self):
+        lines = [f"let l{n} = 1\n" for n in range(9)]
+        self.advance_main(BEFORE_REVIEW, name="base", text="".join(lines))
+        self.git("merge", "-q", "--no-edit", "main", at=BEFORE_REVIEW)
+        self.commit("base", BEFORE_REVIEW, text="".join(["check()\n", *lines]))
+        self.commit("base", AFTER_REVIEW, text="".join([*lines, "check()\n"]))
+        self.assertDenied(self.run_hook([FLOW, REVIEW], "gh pr create --fill"), "差分が違う")
+
     def test_blocks_branch_that_did_not_exist_at_self_review(self):
         self.git("checkout", "-q", "-b", "feature/late", "main", at=AFTER_REVIEW)
         self.assertDenied(self.run_hook([FLOW, REVIEW], "gh pr create --fill"), "まだ無かった")
@@ -250,6 +266,27 @@ class Hook(HookRunner):
         self.advance_main(AFTER_REVIEW, name="base", text="// 先頭に足した行\nlet base = 1\n")
         self.git("rebase", "-q", "main", at=AFTER_REVIEW)
         self.assertIsNone(self.ready_own_pr())
+
+    def test_passes_when_merging_main_that_already_has_the_lower_step_squashed(self):
+        self.git("checkout", "-q", "-b", "feature/upper", at=BEFORE_REVIEW)
+        self.commit("upper", BEFORE_REVIEW)
+        self.advance_main(AFTER_REVIEW, name="search", text="let search = 1\n")
+        self.git("checkout", "-q", "feature/upper", at=AFTER_REVIEW)
+        self.git("merge", "-q", "--no-edit", "main", at=AFTER_REVIEW)
+        self.assertIsNone(self.run_hook([FLOW, REVIEW], "gh pr create --fill"))
+
+    def test_comparing_runs_no_merge_driver_and_writes_nothing_to_the_repository(self):
+        marker = self.dir / "ran.txt"
+        self.commit("base", BEFORE_REVIEW, text="let base = 1\n// 自分の行\n")
+        self.advance_main(AFTER_REVIEW, name="base", text="// main の行\nlet base = 1\n")
+        self.git("merge", "-q", "--no-commit", "main", at=AFTER_REVIEW)
+        self.commit("base", AFTER_REVIEW, text="// main の行\nlet base = 1\n// 自分の行\n")
+        self.git("config", "merge.m.driver", f"echo merge >> '{marker}'; false")
+        (self.repo / ".git" / "info" / "attributes").write_text("* merge=m\n")
+        before = self.git("count-objects")
+        self.run_hook([FLOW, REVIEW], "gh pr create --fill")
+        self.assertFalse(marker.exists())
+        self.assertEqual(self.git("count-objects"), before)
 
     def test_passes_when_the_default_branch_is_unknown(self):
         """origin/HEAD が無いと差分を比べられない。判定できないので通す"""

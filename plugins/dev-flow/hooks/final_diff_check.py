@@ -3,8 +3,8 @@
 
 dev-task-flow を開いたセッションで、次のどれかのコマンドを実行する直前にだけ判定する。
   gh pr create / gh pr ready（--undo を除く）/ orca orchestration send --type worker_done
-止めるのは、PR の head の差分（既定のブランチ origin/HEAD から分かれた所から head まで）が、最後に self-review を
-当てた時点（まだ当てていなければ dev-task-flow を開いた時点）のそのブランチの差分と違うときと、そのブランチを含む
+止めるのは、最後に self-review を当てた時点（まだ当てていなければ dev-task-flow を開いた時点）のブランチから PR の head
+までに、既定のブランチ（origin/HEAD）の取り込みと rebase のほかの変更が入ったときと、そのブランチを含む
 スタック（名前の末尾の番号だけが違うブランチ）で、下の段が隣の上の段に入っていないとき。
 対象の repo とブランチは、コマンドの cd・--head・PR 番号・-R から決める。
 
@@ -20,6 +20,7 @@ import re
 import subprocess
 import sys
 from collections import namedtuple
+import tempfile
 from datetime import datetime
 from pathlib import Path
 
@@ -32,6 +33,7 @@ _CMD_START = r"(?:^|[;&|(\n])\s*(?P<env>(?:\w+=(?:\"[^\"]*\"|'[^']*'|\S*)\s+)*)"
 _PR_CREATE = re.compile(_CMD_START + r"gh\s+pr\s+create\b(?P<rest>[^;&|\n]*)")
 _PR_READY = re.compile(_CMD_START + r"gh\s+pr\s+ready\b(?P<rest>[^;&|\n]*)")
 _WORKER_DONE = re.compile(_CMD_START + r"orca\s+orchestration\s+send\b(?P<rest>[^;&|\n]*)")
+_GIT_COMMIT = re.compile(_CMD_START + r"git\s+(?:-[cC]\s+\S+\s+)*commit\b")
 _SKIP = re.compile(SKIP_ENV + r"=(?:\"(?P<dq>[^\"]*)\"|'(?P<sq>[^']*)'|(?P<bare>[^\s;&|]*))")
 _HEREDOC = re.compile(r"(?<!<)<<-?(?!<)\s*([\"']?)(\w+)\1")
 _CD = re.compile(r"(?:^|[;&|(\n])\s*cd\s+(\"[^\"]*\"|'[^']*'|[^\s;&|)]+)")
@@ -200,22 +202,26 @@ def commit_at(repo, branch, at):
     return None
 
 
-def own_change(repo, commit):
-    """commit の、既定のブランチから分かれた所からの差分を表す値。行の位置は含めない
+def only_main_came_in(repo, then, head):
+    """then から head までに入ったのが、既定のブランチの変更だけ（取り込みか rebase）か
 
-    commit が同じかで比べると、PR を Ready にする前の main の取り込みや rebase のたびに止まる。
-    -U0 にしたのは、main の変更が近くの行に入っただけで値が変わらないようにするため。--verbatim を外すと、
-    空白だけの commit を見逃す。git diff ではなく diff-tree にしたのは、対象の repo の設定にある外部の diff と
-    textconv を動かさないため。origin/HEAD が無いと例外になり、判定できないので通す。commit が同じかの比較に
-    戻すと、取り込みで止める誤検知も戻る
+    then に、head が分かれた所までの既定のブランチを機械で取り込み、できた中身が head と同じかで見る。
+    競合したら、人が解いた所があるので違うとみなす。commit が同じかで比べると、PR を Ready にする前の取り込みのたびに
+    止まる。patch-id で比べると、行の位置を見ないので、自分の行を別の場所へ動かした commit を見逃す。
+    空の一時 repo から object だけを借りて計算するのは、対象の repo の設定にある merge driver や filter を動かさず、
+    対象の repo に object を書かないため。origin/HEAD が無いと例外になり、判定できないので通す
     """
-    base = _git_out(repo, "merge-base", "refs/remotes/origin/HEAD", commit)
-    diff = _git(repo, "diff-tree", "-p", "-U0", "--binary", "--no-color", base, commit)
-    diff.check_returncode()
-    r = subprocess.run(["git", "patch-id", "--verbatim"], cwd=repo, input=diff.stdout, capture_output=True, text=True,
-                       timeout=GIT_TIMEOUT_SEC)
-    r.check_returncode()
-    return r.stdout.split(" ", 1)[0]
+    main_in_head = _git_out(repo, "merge-base", "refs/remotes/origin/HEAD", head)
+    objects = os.path.abspath(os.path.join(repo, _git_out(repo, "rev-parse", "--git-path", "objects")))
+    with tempfile.TemporaryDirectory() as scratch:
+        _git_out(scratch, "init", "-q")
+        merged = subprocess.run(["git", "merge-tree", "--write-tree", then, main_in_head], cwd=scratch, capture_output=True,
+                                text=True, timeout=GIT_TIMEOUT_SEC,
+                                env={**os.environ, "GIT_ALTERNATE_OBJECT_DIRECTORIES": objects})
+    if merged.returncode == 1:
+        return False
+    merged.check_returncode()
+    return merged.stdout.strip() == _git_out(repo, "rev-parse", f"{head}^{{tree}}")
 
 
 def stack_gaps(repo, branch):
@@ -263,7 +269,7 @@ def head_moved(repo, branch, head, flow_at, review_at):
     """PR の head の差分が、self-review を当てた時点（まだなら dev-task-flow を開いた時点）の差分と違えば、その説明"""
     since = review_at if review_at is not None else flow_at
     then = commit_at(repo, branch, since)
-    if then is not None and (then == head or own_change(repo, then) == own_change(repo, head)):
+    if then is not None and (then == head or only_main_came_in(repo, then, head)):
         return None
     when = "self-review を当てた" if review_at is not None else "self-review をまだ当てていない。dev-task-flow を開いた"
     stamp = datetime.fromtimestamp(since).astimezone().strftime("%m-%d %H:%M")
@@ -293,7 +299,10 @@ def decide(data):
         return None
     repo = target_repo(found.before, data.get("cwd") or ".")
     branch, head = pr_head(found, repo)
-    moved = head_moved(repo, branch, head, flow_at, review_at)
+    if _GIT_COMMIT.search(found.before):
+        moved = f"同じコマンドの中で、{found.what} の前に git commit する。その commit に self-review を当てていない"
+    else:
+        moved = head_moved(repo, branch, head, flow_at, review_at)
     gaps = stack_gaps(repo, branch)
     if not (moved or gaps):
         return None
