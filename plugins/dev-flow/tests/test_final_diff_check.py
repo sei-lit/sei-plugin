@@ -47,6 +47,8 @@ class HookRunner(unittest.TestCase):
         self.dir = Path(self.tmp.name).resolve()
         self.repo = self.dir / "repo"
         self.repo.mkdir()
+        self.bin = self.dir / "bin"
+        self.bin.mkdir()
         self.git("init", "-q", "-b", "main")
         self.git("config", "user.email", "t@example.com")
         self.git("config", "user.name", "t")
@@ -78,6 +80,26 @@ class HookRunner(unittest.TestCase):
         self.git("update-ref", "refs/remotes/origin/main", "main", at=at)
         self.git("checkout", "-q", "feature/search", at=at)
 
+    def add_worktree(self, branch, at=BEFORE_REVIEW):
+        path = self.dir / "wt-other"
+        self.git("worktree", "add", "-q", "-b", branch, str(path), "main", at=at)
+        self.commit("other", at, cwd=path)
+        return path
+
+    def fake_gh(self, head_ref, head_oid, status=0):
+        """gh pr view の答えを固定し、渡された引数を記録する gh"""
+        log = self.dir / "gh-args.txt"
+        out = json.dumps({"headRefName": head_ref, "headRefOid": head_oid})
+        script = self.bin / "gh"
+        script.write_text(f"#!/bin/sh\necho \"$@\" >> '{log}'\necho '{out}'\nexit {status}\n")
+        script.chmod(0o755)
+        return log
+
+    def ready_own_pr(self):
+        """feature/search の PR を gh pr ready する。gh pr view は今の head を返す"""
+        self.fake_gh("feature/search", self.git("rev-parse", "HEAD"))
+        return self.run_hook([FLOW, REVIEW], "gh pr ready")
+
     def edit_code(self, root=None):
         return tool_use("Edit", file_path=str(Path(root or self.repo) / "search.swift"), old_string="a", new_string="b")
 
@@ -94,8 +116,9 @@ class HookRunner(unittest.TestCase):
             "tool_input": {"command": command, "description": "", "timeout": 120000, "run_in_background": False},
             "tool_use_id": "toolu_01ABC123",
         }
+        path = f"{self.bin}{os.pathsep}{os.environ['PATH']}"
         r = subprocess.run([sys.executable, "-I", str(HOOK)], input=raw if raw is not None else json.dumps(data),
-                           capture_output=True, text=True, env={**os.environ, **(env or {})})
+                           capture_output=True, text=True, env={**os.environ, "PATH": path, **(env or {})})
         self.assertEqual(r.returncode, 0, r.stderr)
         return json.loads(r.stdout)["hookSpecificOutput"] if r.stdout.strip() else None
 
@@ -135,7 +158,7 @@ class Hook(HookRunner):
         self.assertDenied(self.run_hook([FLOW], "gh pr create --fill"), "dev-task-flow を開いた時点")
 
     def test_blocks_gh_pr_ready(self):
-        self.commit("fix", AFTER_REVIEW)
+        self.fake_gh("feature/search", self.commit("fix", AFTER_REVIEW))
         self.assertDenied(self.run_hook([FLOW, REVIEW], "gh pr ready"), "gh pr ready")
 
     def test_blocks_worker_done(self):
@@ -151,7 +174,7 @@ class Hook(HookRunner):
         self.advance_main(AFTER_REVIEW)
         self.git("merge", "-q", "--no-edit", "main", at=AFTER_REVIEW)
         self.commit("fix", AFTER_REVIEW)
-        self.assertDenied(self.run_hook([FLOW, REVIEW], "gh pr ready"), "差分が違う")
+        self.assertDenied(self.ready_own_pr(), "差分が違う")
 
     def test_blocks_when_resolving_a_conflict_changed_the_own_diff(self):
         self.advance_main(AFTER_REVIEW, name="search", text="let search = 2\n")
@@ -160,7 +183,54 @@ class Hook(HookRunner):
         (self.repo / "search.swift").write_text("let search = 3\n")
         self.git("add", ".", at=AFTER_REVIEW)
         self.git("commit", "-q", "--no-edit", at=AFTER_REVIEW)
-        self.assertDenied(self.run_hook([FLOW, REVIEW], "gh pr ready"), "差分が違う")
+        self.assertDenied(self.ready_own_pr(), "差分が違う")
+
+    def test_judges_the_worktree_the_command_cds_into(self):
+        other = self.add_worktree("feature/other")
+        self.commit("fix", AFTER_REVIEW, cwd=other)
+        out = self.run_hook([FLOW, REVIEW, self.edit_code(other)], f"cd {other} && gh pr create --fill")
+        self.assertDenied(out, "feature/other", str(other))
+
+    def test_judges_the_branch_named_by_head_option(self):
+        self.add_worktree("feature/other")
+        self.commit("fix", AFTER_REVIEW, cwd=self.dir / "wt-other")
+        for command in ["gh pr create --fill --head feature/other", "gh pr create --head=octo:feature/other --fill"]:
+            with self.subTest(command=command):
+                self.assertDenied(self.run_hook([FLOW, REVIEW], command), "feature/other")
+
+    def test_reads_head_option_wherever_the_shell_would(self):
+        self.add_worktree("feature/other")
+        self.commit("fix", AFTER_REVIEW, cwd=self.dir / "wt-other")
+        for command in ['gh pr create --title "t" \\\n  --body "b" \\\n  --head feature/other',
+                        "gh pr create --body \"$(cat <<'EOF'\n本文\nEOF\n)\" --head feature/other",
+                        'gh pr create --title "a; b & c" --body "1 行目\n2 行目" --head feature/other',
+                        'gh pr create --title "opt -H x" --head feature/other',
+                        "URL=$(gh pr create --fill --head feature/other)"]:
+            with self.subTest(command=command):
+                self.assertDenied(self.run_hook([FLOW, REVIEW], command), "feature/other")
+
+    def test_blocks_worker_done_whose_type_is_on_a_continued_line(self):
+        self.commit("fix", AFTER_REVIEW)
+        out = self.run_hook([FLOW, REVIEW], "orca orchestration send --from s \\\n  --type worker_done --body x")
+        self.assertDenied(out, "worker_done")
+
+    def test_ready_ignores_redirections(self):
+        log = self.fake_gh("feature/search", self.commit("fix", AFTER_REVIEW))
+        for command, view in [("gh pr ready 2>&1 | tail -3", "pr view --json"), ("gh pr ready 12 > /dev/null", "pr view 12 --json")]:
+            with self.subTest(command=command):
+                log.unlink(missing_ok=True)
+                self.assertDenied(self.run_hook([FLOW, REVIEW], command), "gh pr ready")
+                self.assertIn(view, log.read_text())
+
+    def test_blocks_trigger_after_a_shift_that_looks_like_a_heredoc(self):
+        self.commit("fix", AFTER_REVIEW)
+        self.assertDenied(self.run_hook([FLOW, REVIEW], "echo $((1<<2))\ngh pr create --fill"))
+
+    def test_ready_by_number_judges_the_pr_head_that_gh_reports(self):
+        other = self.add_worktree("feature/other")
+        log = self.fake_gh("feature/other", self.commit("fix", AFTER_REVIEW, cwd=other))
+        self.assertDenied(self.run_hook([FLOW, REVIEW], "gh pr ready 12 -R octo/app"), "feature/other")
+        self.assertIn("pr view 12 --json headRefName,headRefOid -R octo/app", log.read_text())
 
     def test_blocks_when_the_same_command_commits_before_the_trigger(self):
         """hook が動く時点では、まだ commit されていない"""
@@ -218,12 +288,12 @@ class Hook(HookRunner):
     def test_passes_when_only_main_was_merged_after_self_review(self):
         self.advance_main(AFTER_REVIEW)
         self.git("merge", "-q", "--no-edit", "main", at=AFTER_REVIEW)
-        self.assertIsNone(self.run_hook([FLOW, REVIEW], "gh pr ready"))
+        self.assertIsNone(self.ready_own_pr())
 
     def test_passes_when_only_rebased_onto_main_after_self_review(self):
         self.advance_main(AFTER_REVIEW, name="base", text="// 先頭に足した行\nlet base = 1\n")
         self.git("rebase", "-q", "main", at=AFTER_REVIEW)
-        self.assertIsNone(self.run_hook([FLOW, REVIEW], "gh pr ready"))
+        self.assertIsNone(self.ready_own_pr())
 
     def test_passes_when_merging_main_that_already_has_the_lower_step_squashed(self):
         self.git("checkout", "-q", "-b", "feature/upper", at=BEFORE_REVIEW)
@@ -262,6 +332,34 @@ class Hook(HookRunner):
         (self.repo / "var" / "gen.py").write_text("x = 1\n")
         events = [FLOW, REVIEW, self.edit_code(), tool_use("Write", file_path=str(self.repo / "var" / "gen.py"), content="x")]
         self.assertIsNone(self.run_hook(events, "gh pr create --fill"))
+
+    def test_another_worktree_is_judged_by_its_own_head(self):
+        other = self.add_worktree("feature/other")
+        self.commit("fix", AFTER_REVIEW)
+        self.assertIsNone(self.run_hook([FLOW, REVIEW, self.edit_code()], f"cd {other} && gh pr create --fill"))
+
+    def test_gh_pr_create_inside_a_heredoc_body_is_not_run(self):
+        self.commit("fix", AFTER_REVIEW)
+        for start, end in [("'EOF'", "EOF"), ("'END-BODY'", "END-BODY"), ('"PR BODY"', "PR BODY"), ("\\EOF", "EOF")]:
+            with self.subTest(start=start):
+                command = f"cat > /tmp/pr-body.md <<{start}\ngh pr create --draft で出した\n{end}"
+                self.assertIsNone(self.run_hook([FLOW, REVIEW, self.edit_code()], command))
+
+    def test_runs_no_scripts_of_the_folder_it_cds_into(self):
+        other = self.add_worktree("feature/other")
+        # self-review の後に commit して、差分を比べる所まで進める
+        self.fake_gh("feature/other", self.commit("fix", AFTER_REVIEW, cwd=other))
+        marker = self.dir / "ran.txt"
+        for name in ["git", "gh", "fsmonitor.sh", "diff.sh"]:
+            (other / name).write_text(f"#!/bin/sh\necho {name} >> '{marker}'\n")
+            (other / name).chmod(0o755)
+        self.git("config", "core.fsmonitor", str(other / "fsmonitor.sh"), cwd=other)
+        self.git("config", "diff.external", str(other / "diff.sh"), cwd=other)
+        self.git("config", "diff.conv.textconv", str(other / "diff.sh"), cwd=other)
+        (other / ".gitattributes").write_text("* diff=conv\n")
+        for command in [f"cd {other} && gh pr create --fill", f"cd {other} && gh pr ready 3"]:
+            self.run_hook([FLOW, REVIEW], command)
+        self.assertFalse(marker.exists(), marker.read_text() if marker.exists() else "")
 
     def test_self_review_via_plugin_name_or_slash_command_counts(self):
         self.commit("fix", AFTER_REVIEW)
@@ -326,6 +424,11 @@ class Hook(HookRunner):
 
     def test_passes_when_the_target_is_not_a_git_repository(self):
         self.assertIsNone(self.run_hook([FLOW, REVIEW], "gh pr create --fill", cwd=self.dir))
+
+    def test_passes_when_gh_cannot_tell_the_pr_head(self):
+        self.commit("fix", AFTER_REVIEW)
+        self.fake_gh("feature/search", "", status=1)
+        self.assertIsNone(self.run_hook([FLOW, REVIEW], "gh pr ready 12"))
 
 
 class DryRun(HookRunner):
@@ -410,6 +513,10 @@ class Stack(HookRunner):
         r = self.dry_run([FLOW, REVIEW], "--transcript", str(self.dir / "transcript.jsonl"))
         self.assertEqual(r.returncode, 1, r.stderr)
         self.assertIn("feature/search-pr1 が feature/search-pr2 に入っていない", r.stdout)
+
+    def test_checks_the_repository_the_command_cds_into(self):
+        self.fix_lower_step()
+        self.assertIsNotNone(self.check("cd repo && gh pr create --fill", cwd=self.dir))
 
     def test_passes_after_propagating_to_every_upper_step(self):
         self.fix_lower_step()
