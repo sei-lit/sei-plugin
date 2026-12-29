@@ -7,6 +7,7 @@ Usage:
   幅 1280（PC）と 390（スマホ）、明るいテーマと暗いテーマの 4 通りで描く。
   出力: desktop-light.png, desktop-dark.png, phone-light.png, phone-dark.png, report.json
   report.json に、横のはみ出し・切れた文字・SVG の文字の重なりと枠からのはみ出しを書く。
+  ページの高さで撮る。MAX_HEIGHT より高いページは上から MAX_HEIGHT だけを撮り、切ったことを崩れとして書く。
   崩れが 1 つでもあれば終了コード 1 を返す。
 
 公開時の骨組み（doctype、viewport、余白の初期化）を包んでから描くので、公開後の見た目に近い。
@@ -100,6 +101,7 @@ PROBE = r"""<script>
 
 SIZES = {"desktop": 1280, "phone": 390}
 MIN_WINDOW = 500  # headless の Chrome は、これより狭い窓を作れない。狭い幅は iframe で作る
+MAX_HEIGHT = 40000  # headless の Chrome 159 で、1 枚で下の端まで撮れることを確かめた高さ
 
 
 def find_chrome(given):
@@ -157,7 +159,10 @@ def main():
                     rep = json.loads(html.unescape(body))
                 except ValueError:
                     rep = {"problems": [{"kind": "no-report", "detail": "描画の結果を読めなかった"}], "height": 1200}
-                height = min(max(rep.get("height", 1200), 400), 16000)
+                height = max(rep.get("height", 1200), 400)
+                if height > MAX_HEIGHT:
+                    rep.setdefault("problems", []).append({"kind": "cut", "detail": f"高さ {height}px のうち、上から {MAX_HEIGHT}px だけを撮った（下は撮っていない）"})
+                    height = MAX_HEIGHT
                 h.write_text(harness(page, theme, width, height, win_w), encoding="utf-8")
                 png = out / f"{key}.png"
                 png.unlink(missing_ok=True)

@@ -6,6 +6,7 @@ USAGE: python3 -m unittest discover -s <このディレクトリ> -p 'test_*.py'
 import json
 import os
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -29,6 +30,15 @@ body { background: var(--bg); color: var(--fg); }
   <text x="20" y="80" font-size="14" fill="var(--fg)">重なる文字</text>
   <text x="30" y="82" font-size="14" fill="var(--fg)">重なる文字</text>
 </svg>"""
+
+
+def tall(height):
+    return (f'<title>t</title><style>:root {{ --bg: #fff; --fg: #111; }} body {{ background: var(--bg); color: var(--fg); }}</style>'
+            f'<div style="height: {height}px">上</div><p>下の端</p>')
+
+
+def png_height(path):
+    return struct.unpack(">I", path.read_bytes()[20:24])[0]
 
 
 def render(page_path, out):
@@ -60,6 +70,25 @@ class RenderCheck(unittest.TestCase):
         kinds = {p["kind"] for p in report["phone-light"]["problems"]}
         self.assertEqual(code, 1)
         self.assertTrue({"page-overflow", "svg-text-overflow", "svg-text-overlap"} <= kinds, kinds)
+
+    def test_page_taller_than_16000px_is_captured_to_its_bottom(self):
+        page = self.tmp / "tall.html"
+        page.write_text(tall(20000), encoding="utf-8")
+        code, report = render(page, self.tmp / "out")
+        self.assertEqual(code, 0, report)
+        for key, rep in report.items():
+            self.assertGreater(rep["height"], 20000)
+            self.assertEqual(png_height(self.tmp / "out" / f"{key}.png"), rep["height"], key)
+
+    def test_page_taller_than_the_limit_reports_that_the_screenshot_was_cut(self):
+        page = self.tmp / "taller.html"
+        page.write_text(tall(45000), encoding="utf-8")
+        code, report = render(page, self.tmp / "out")
+        self.assertEqual(code, 1)
+        cut = [p for p in report["phone-light"]["problems"] if p["kind"] == "cut"]
+        self.assertEqual(len(cut), 1, report["phone-light"])
+        self.assertIn("撮っていない", cut[0]["detail"])
+        self.assertEqual(png_height(self.tmp / "out" / "phone-light.png"), 40000)
 
 
 if __name__ == "__main__":
